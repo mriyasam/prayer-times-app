@@ -15,6 +15,7 @@ import { Vibration } from 'react-native';
 
 import { calculatePrayerTimes, dayKey, getNextPrayer } from '@/lib/prayer-times';
 import { knownPlaces, needsHalalOnly } from '@/lib/known-places';
+import { applyPublishedTimetable, fetchMasjidTimetable, PublishedTimetable } from '@/lib/masjid-timetables';
 import { AppSettings, PrayerName, PrayerStatus, PrayerTimeItem, PurchaseItem, WorkSession } from '@/types';
 
 Notifications.setNotificationHandler({
@@ -31,9 +32,16 @@ const STORAGE_KEY = 'darul-ilm-state-v1';
 const defaultSettings: AppSettings = {
   madhab: 'Shafi',
   calculationMethod: 'NorthAmerica',
+  prayerSource: 'ISNA',
+  selectedMasjid: null,
   jumuahTimes: [],
-  adhanAlerts: true,
-  adhanSound: 'NasserAlQatami',
+  prayerAdhans: {
+    Fajr: { enabled: true, sound: 'FajrAdhan' },
+    Dhuhr: { enabled: true, sound: 'NasserAlQatami' },
+    Asr: { enabled: true, sound: 'NasserAlQatami' },
+    Maghrib: { enabled: true, sound: 'NasserAlQatami' },
+    Isha: { enabled: true, sound: 'NasserAlQatami' },
+  },
   workReminders: true,
   sound: true,
   vibrate: true,
@@ -62,6 +70,8 @@ type AppContextValue = {
   locationError: string | null;
   prayerTimes: PrayerTimeItem[];
   nextPrayer?: PrayerTimeItem;
+  masjidJumuahTimes: number[];
+  masjidTimesStatus: 'calculated' | 'loading' | 'live' | 'fallback';
   workSessions: WorkSession[];
   purchaseItems: PurchaseItem[];
   activeSession?: WorkSession;
@@ -100,6 +110,8 @@ export function AppProvider({ children }: PropsWithChildren) {
   const [workSessions, setWorkSessions] = useState<WorkSession[]>([]);
   const [purchaseItems, setPurchaseItems] = useState<PurchaseItem[]>([]);
   const [settings, setSettings] = useState<AppSettings>(defaultSettings);
+  const [publishedTimetable, setPublishedTimetable] = useState<PublishedTimetable | null>(null);
+  const [masjidTimesStatus, setMasjidTimesStatus] = useState<AppContextValue['masjidTimesStatus']>('calculated');
   const [insideWorkRadius, setInsideWorkRadius] = useState(false);
   const wasInsideWorkRadius = useRef(false);
   const knownPlaceCoordinates = useRef<{ name: string; address: string; latitude: number; longitude: number }[] | null>(null);
@@ -112,7 +124,12 @@ export function AppProvider({ children }: PropsWithChildren) {
         setStatuses(parsed.statuses ?? {});
         setWorkSessions(parsed.workSessions ?? []);
         setPurchaseItems(parsed.purchaseItems ?? []);
-        setSettings({ ...defaultSettings, ...parsed.settings });
+        setSettings({
+          ...defaultSettings,
+          ...parsed.settings,
+          calculationMethod: 'NorthAmerica',
+          prayerAdhans: parsed.settings?.prayerAdhans ?? defaultSettings.prayerAdhans,
+        });
       })
       .finally(() => setHydrated(true));
   }, []);
@@ -210,18 +227,65 @@ export function AppProvider({ children }: PropsWithChildren) {
     return () => subscription?.remove();
   }, [locationPermission, settings.sound, settings.vibrate, settings.workLocation, settings.workRadiusMeters, settings.workReminders]);
 
-  const prayerTimes = useMemo(
-    () => coordinates
-      ? calculatePrayerTimes(coordinates.latitude, coordinates.longitude, settings)
+  const prayerCoordinates = useMemo(() => {
+    if (settings.prayerSource === 'NearestMasjid' && settings.selectedMasjid) {
+      return {
+        latitude: settings.selectedMasjid.latitude,
+        longitude: settings.selectedMasjid.longitude,
+      };
+    }
+    return coordinates;
+  }, [coordinates, settings.prayerSource, settings.selectedMasjid]);
+
+  const calculatedPrayerTimes = useMemo(
+    () => prayerCoordinates
+      ? calculatePrayerTimes(prayerCoordinates.latitude, prayerCoordinates.longitude, settings)
       : [],
-    [coordinates, settings],
+    [prayerCoordinates, settings],
   );
 
+  useEffect(() => {
+    const selectedMasjid = settings.selectedMasjid;
+    if (settings.prayerSource !== 'NearestMasjid' || !selectedMasjid?.timetableSource) {
+      return;
+    }
+    let active = true;
+    Promise.resolve()
+      .then(() => {
+        if (active) setMasjidTimesStatus('loading');
+        return fetchMasjidTimetable(selectedMasjid);
+      })
+      .then((timetable) => {
+        if (!active) return;
+        setPublishedTimetable(timetable);
+        setMasjidTimesStatus(timetable ? 'live' : 'calculated');
+      })
+      .catch(() => {
+        if (!active) return;
+        setPublishedTimetable(null);
+        setMasjidTimesStatus('fallback');
+      });
+    return () => { active = false; };
+  }, [settings.prayerSource, settings.selectedMasjid]);
+
+  const prayerTimes = useMemo(
+    () => applyPublishedTimetable(
+      calculatedPrayerTimes,
+      publishedTimetable,
+      settings.prayerSource === 'NearestMasjid' ? settings.selectedMasjid?.timetableSource : undefined,
+    ),
+    [calculatedPrayerTimes, publishedTimetable, settings.prayerSource, settings.selectedMasjid?.timetableSource],
+  );
+
+  const effectiveMasjidTimesStatus = settings.prayerSource === 'NearestMasjid' && settings.selectedMasjid?.timetableSource
+    ? masjidTimesStatus
+    : 'calculated';
+
   const nextPrayer = useMemo(
-    () => coordinates
-      ? getNextPrayer(prayerTimes, coordinates.latitude, coordinates.longitude, settings)
+    () => prayerCoordinates
+      ? getNextPrayer(prayerTimes, prayerCoordinates.latitude, prayerCoordinates.longitude, settings)
       : undefined,
-    [coordinates, prayerTimes, settings],
+    [prayerCoordinates, prayerTimes, settings],
   );
 
   const getPrayerStatuses = useCallback((date: Date) => statuses[dayKey(date)] ?? {}, [statuses]);
@@ -282,6 +346,8 @@ export function AppProvider({ children }: PropsWithChildren) {
     locationError,
     prayerTimes,
     nextPrayer,
+    masjidJumuahTimes: effectiveMasjidTimesStatus === 'live' ? publishedTimetable?.jumuahTimes ?? [] : [],
+    masjidTimesStatus: effectiveMasjidTimesStatus,
     workSessions,
     purchaseItems,
     activeSession: workSessions.find((session) => !session.clockOut),
@@ -304,6 +370,8 @@ export function AppProvider({ children }: PropsWithChildren) {
     locationError,
     prayerTimes,
     nextPrayer,
+    publishedTimetable,
+    effectiveMasjidTimesStatus,
     workSessions,
     purchaseItems,
     settings,

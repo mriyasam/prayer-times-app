@@ -1,13 +1,13 @@
 import { router } from 'expo-router';
+import { useCallback, useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { Card, EmptyLocation, Screen, SectionLabel } from '@/components/primitives';
 import { useApp } from '@/context/app-provider';
-import { calculationMethodLabels, formatTime } from '@/lib/prayer-times';
+import { findNearbyMasjids } from '@/lib/nearby-masjids';
+import { formatTime } from '@/lib/prayer-times';
 import { colors, spacing } from '@/theme';
-import { CalculationMethodSetting } from '@/types';
-
-const methods = Object.keys(calculationMethodLabels) as CalculationMethodSetting[];
+import { MasjidLocation } from '@/types';
 
 function clockText(minutes: number) {
   const hour = Math.floor(minutes / 60);
@@ -15,8 +15,47 @@ function clockText(minutes: number) {
 }
 
 export default function PrayerScreen() {
-  const { coordinates, locationLabel, locationError, nextPrayer, prayerTimes, requestLocation, settings, updateSettings } = useApp();
+  const {
+    coordinates,
+    locationLabel,
+    locationError,
+    masjidJumuahTimes,
+    masjidTimesStatus,
+    nextPrayer,
+    prayerTimes,
+    requestLocation,
+    settings,
+    updateSettings,
+  } = useApp();
+  const [nearbyMasjids, setNearbyMasjids] = useState<MasjidLocation[]>(settings.selectedMasjid ? [settings.selectedMasjid] : []);
+  const [masjidLoading, setMasjidLoading] = useState(false);
+  const [masjidError, setMasjidError] = useState<string | null>(null);
   const friday = new Date().getDay() === 5;
+  const jumuahTimes = masjidJumuahTimes.length ? masjidJumuahTimes : settings.jumuahTimes;
+
+  const loadNearbyMasjids = useCallback(async () => {
+    if (!coordinates) return;
+    setMasjidLoading(true);
+    setMasjidError(null);
+    const results = await findNearbyMasjids(coordinates).catch(() => []);
+    setNearbyMasjids(results);
+    if (results.length) {
+      updateSettings({ prayerSource: 'NearestMasjid', selectedMasjid: results[0] });
+    } else {
+      setMasjidError('Nearby masjids could not be resolved. Refresh your location and try again.');
+    }
+    setMasjidLoading(false);
+  }, [coordinates, updateSettings]);
+
+  useEffect(() => {
+    if (settings.prayerSource === 'NearestMasjid' && coordinates) {
+      void Promise.resolve().then(loadNearbyMasjids);
+    }
+  }, [coordinates, loadNearbyMasjids, settings.prayerSource]);
+
+  const selectMasjid = (masjid: MasjidLocation) => {
+    updateSettings({ prayerSource: 'NearestMasjid', selectedMasjid: masjid });
+  };
 
   return (
     <Screen title="Prayer Times">
@@ -29,17 +68,38 @@ export default function PrayerScreen() {
       ) : (
         <>
           <Pressable onPress={requestLocation}><Text style={styles.location}>⌖  {locationLabel}  ↻</Text></Pressable>
-          <SectionLabel>CALCULATION METHOD</SectionLabel>
+          <SectionLabel>PRAYER TIME SOURCE</SectionLabel>
           <View style={styles.methodRow}>
-            {methods.map((method) => {
-              const selected = settings.calculationMethod === method;
-              return (
-                <Pressable key={method} onPress={() => updateSettings({ calculationMethod: method })} style={[styles.method, selected && styles.methodSelected]}>
-                  <Text style={[styles.methodText, selected && styles.methodTextSelected]}>{calculationMethodLabels[method]}</Text>
-                </Pressable>
-              );
-            })}
+            <Pressable onPress={() => updateSettings({ prayerSource: 'ISNA' })} style={[styles.method, settings.prayerSource === 'ISNA' && styles.methodSelected]}>
+              <Text style={[styles.methodText, settings.prayerSource === 'ISNA' && styles.methodTextSelected]}>ISNA</Text>
+            </Pressable>
+            <Pressable
+              onPress={() => settings.prayerSource === 'NearestMasjid' ? void loadNearbyMasjids() : updateSettings({ prayerSource: 'NearestMasjid' })}
+              style={[styles.method, settings.prayerSource === 'NearestMasjid' && styles.methodSelected]}
+            >
+              <Text style={[styles.methodText, settings.prayerSource === 'NearestMasjid' && styles.methodTextSelected]}>{masjidLoading ? 'Finding…' : 'Nearest Masjid'}</Text>
+            </Pressable>
           </View>
+          {settings.prayerSource === 'NearestMasjid' ? (
+            <Card style={styles.masjidCard}>
+              <Text style={styles.masjidHeading}>NEARBY MASJIDS</Text>
+              {nearbyMasjids.map((masjid, index) => {
+                const selected = settings.selectedMasjid?.id === masjid.id;
+                return (
+                  <Pressable key={masjid.id} onPress={() => selectMasjid(masjid)} style={[styles.masjidRow, index < nearbyMasjids.length - 1 && styles.divider]}>
+                    <View style={styles.masjidText}>
+                      <Text style={styles.masjidName}>{masjid.name}</Text>
+                      <Text style={styles.masjidMeta}>{formatDistance(masjid.distanceMeters)} • {masjid.address}</Text>
+                      {masjid.timetableSource ? <Text style={styles.liveLabel}>Published timetable available</Text> : null}
+                    </View>
+                    <Text style={[styles.check, selected && styles.checkSelected]}>{selected ? '✓' : '○'}</Text>
+                  </Pressable>
+                );
+              })}
+              {masjidLoading ? <Text style={styles.masjidMessage}>Checking the closest Edmonton masjids…</Text> : null}
+              {masjidError ? <Text style={styles.error}>{masjidError}</Text> : null}
+            </Card>
+          ) : null}
           <Card style={styles.hero}>
             <Text style={styles.eyebrow}>NEXT PRAYER</Text>
             <Text style={styles.nextName}>{nextPrayer?.name ?? '—'}</Text>
@@ -51,18 +111,37 @@ export default function PrayerScreen() {
               <View key={prayer.name} style={[styles.row, index < prayerTimes.length - 1 && styles.divider]}>
                 <View>
                   <Text style={styles.prayerName}>{friday && prayer.name === 'Dhuhr' ? 'Jumuah' : prayer.name}</Text>
-                  {friday && prayer.name === 'Dhuhr' && settings.jumuahTimes.length ? <Text style={styles.jumuahTimes}>{settings.jumuahTimes.map(clockText).join('  |  ')}</Text> : null}
+                  {friday && prayer.name === 'Dhuhr' && jumuahTimes.length ? <Text style={styles.jumuahTimes}>{jumuahTimes.map(clockText).join('  |  ')}</Text> : null}
+                  {!(friday && prayer.name === 'Dhuhr') && prayer.jamaatDate ? <Text style={styles.jumuahTimes}>Jamaat {formatTime(prayer.jamaatDate)}</Text> : null}
                 </View>
-                <Text style={styles.time}>{friday && prayer.name === 'Dhuhr' && settings.jumuahTimes.length ? 'Jamaat' : formatTime(prayer.date)}</Text>
+                <Text style={styles.time}>{friday && prayer.name === 'Dhuhr' && jumuahTimes.length ? 'Jamaat' : formatTime(prayer.date)}</Text>
               </View>
             ))}
           </Card>
-          {friday && !settings.jumuahTimes.length ? <Text style={styles.note}>Add your masjid’s Jumuah jamaat times in Settings.</Text> : null}
-          <Text style={styles.note}>Calculated on your phone using {calculationMethodLabels[settings.calculationMethod]} parameters. Choose Shafi or Hanafi Asr in Settings.</Text>
+          {friday && !jumuahTimes.length ? <Text style={styles.note}>Add your masjid’s Jumuah jamaat times in Settings.</Text> : null}
+          <Text style={styles.note}>{sourceNote(settings.selectedMasjid, settings.prayerSource, masjidTimesStatus)} Shafi/Hanafi Asr stays controlled in Settings.</Text>
         </>
       )}
     </Screen>
   );
+}
+
+function formatDistance(meters: number) {
+  if (meters < 1000) return `${Math.max(10, Math.round(meters / 10) * 10)} m`;
+  return `${(meters / 1000).toFixed(1)} km`;
+}
+
+function sourceNote(
+  masjid: MasjidLocation | null,
+  source: 'ISNA' | 'NearestMasjid',
+  status: 'calculated' | 'loading' | 'live' | 'fallback',
+) {
+  if (source === 'ISNA' || !masjid) return 'Calculated at your current location using ISNA.';
+  if (status === 'loading') return `Loading ${masjid.name}’s published timetable; showing ISNA for now.`;
+  if (status === 'fallback') return `${masjid.name}’s live timetable is unavailable; showing ISNA at the masjid location.`;
+  if (status === 'live' && masjid.timetableSource === 'JRJ') return 'Using JRJ’s published times, except Asr is calculated with ISNA + your Shafi setting.';
+  if (status === 'live') return `Using ${masjid.name}’s published timetable.`;
+  return `Calculated at ${masjid.name} using ISNA.`;
 }
 
 const styles = StyleSheet.create({
@@ -77,6 +156,17 @@ const styles = StyleSheet.create({
   methodSelected: { backgroundColor: colors.sage, borderColor: colors.sage },
   methodText: { color: colors.secondary, fontSize: 12, fontWeight: '700' },
   methodTextSelected: { color: '#fff' },
+  masjidCard: { paddingVertical: 6 },
+  masjidHeading: { color: colors.secondary, fontSize: 11, fontWeight: '800', letterSpacing: 1.1, marginBottom: 2 },
+  masjidRow: { minHeight: 62, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 8 },
+  masjidText: { flex: 1, paddingRight: 12 },
+  masjidName: { color: colors.ink, fontSize: 15, fontWeight: '700' },
+  masjidMeta: { color: colors.secondary, fontSize: 11, lineHeight: 16, marginTop: 2 },
+  liveLabel: { color: colors.teal, fontSize: 11, fontWeight: '700', marginTop: 3 },
+  check: { color: colors.line, fontSize: 23, fontWeight: '800' },
+  checkSelected: { color: colors.teal },
+  masjidMessage: { color: colors.secondary, fontSize: 12, paddingVertical: 10 },
+  error: { color: colors.danger, fontSize: 12, lineHeight: 17, paddingVertical: 8 },
   hero: { backgroundColor: colors.sageDark, minHeight: 170, justifyContent: 'center' },
   eyebrow: { color: '#D8E5D8', fontSize: 12, fontWeight: '800', letterSpacing: 1.4 },
   nextName: { color: '#fff', fontSize: 34, fontFamily: 'Georgia', marginTop: spacing.xs },

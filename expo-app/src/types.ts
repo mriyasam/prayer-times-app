@@ -2,10 +2,13 @@ export type PrayerName = 'Fajr' | 'Sunrise' | 'Dhuhr' | 'Jumuah' | 'Asr' | 'Magh
 export type TrackablePrayer = Exclude<PrayerName, 'Sunrise'>;
 export type PrayerStatus = 'Done' | 'Late' | 'Missed';
 export type MadhabSetting = 'Shafi' | 'Hanafi';
-export type CalculationMethodSetting = 'NorthAmerica' | 'MuslimWorldLeague' | 'UmmAlQura' | 'Egyptian' | 'Karachi';
-export type AdhanSoundSetting = 'NasserAlQatami' | 'iPhoneDefault' | 'iPhoneRingtone' | 'Silent';
+export type CalculationMethodSetting = 'NorthAmerica';
+export type PrayerSourceSetting = 'ISNA' | 'NearestMasjid';
+export type AdhanPrayerName = 'Fajr' | 'Dhuhr' | 'Asr' | 'Maghrib' | 'Isha';
+export type AdhanSoundSetting = 'FajrAdhan' | 'NasserAlQatami' | 'iPhoneDefault' | 'iPhoneRingtone' | 'Silent';
+export type PrayerAdhanSetting = { enabled: boolean; sound: AdhanSoundSetting };
 
-export type PrayerTimeItem = { name: PrayerName; date: Date };
+export type PrayerTimeItem = { name: PrayerName; date: Date; jamaatDate?: Date };
 export type WorkSession = { id: string; clockIn: string; clockOut?: string };
 export type PurchaseItem = {
   id: string;
@@ -22,13 +25,24 @@ export type WorkLocation = {
   latitude: number;
   longitude: number;
 };
+export type MasjidLocation = {
+  id: string;
+  name: string;
+  address: string;
+  latitude: number;
+  longitude: number;
+  distanceMeters: number;
+  timetableSource?: 'JRJ' | 'Assiddiq';
+  website?: string;
+};
 
 export type AppSettings = {
   madhab: MadhabSetting;
   calculationMethod: CalculationMethodSetting;
+  prayerSource: PrayerSourceSetting;
+  selectedMasjid: MasjidLocation | null;
   jumuahTimes: number[];
-  adhanAlerts: boolean;
-  adhanSound: AdhanSoundSetting;
+  prayerAdhans: Record<AdhanPrayerName, PrayerAdhanSetting>;
   workReminders: boolean;
   sound: boolean;
   vibrate: boolean;

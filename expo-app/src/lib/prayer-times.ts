@@ -3,21 +3,11 @@ import { CalculationMethod, Coordinates, Madhab, PrayerTimes, Qibla } from 'adha
 import { AppSettings, CalculationMethodSetting, PrayerName, PrayerTimeItem } from '@/types';
 
 export const calculationMethodLabels: Record<CalculationMethodSetting, string> = {
-  NorthAmerica: 'North America (ISNA)',
-  MuslimWorldLeague: 'Muslim World League',
-  UmmAlQura: 'Umm al-Qura',
-  Egyptian: 'Egyptian Authority',
-  Karachi: 'University of Karachi',
+  NorthAmerica: 'ISNA',
 };
 
-function calculationParameters(method: CalculationMethodSetting) {
-  switch (method) {
-    case 'NorthAmerica': return CalculationMethod.NorthAmerica();
-    case 'UmmAlQura': return CalculationMethod.UmmAlQura();
-    case 'Egyptian': return CalculationMethod.Egyptian();
-    case 'Karachi': return CalculationMethod.Karachi();
-    default: return CalculationMethod.MuslimWorldLeague();
-  }
+function calculationParameters(_method: CalculationMethodSetting) {
+  return CalculationMethod.NorthAmerica();
 }
 
 export function calculatePrayerTimes(

@@ -4,13 +4,21 @@ import { Pressable, StyleSheet, Switch, Text, View } from 'react-native';
 import { Card, Screen, SectionLabel, SettingRow } from '@/components/primitives';
 import { useApp } from '@/context/app-provider';
 import { colors } from '@/theme';
-import { AdhanSoundSetting } from '@/types';
+import type { AdhanPrayerName, AdhanSoundSetting } from '@/types';
 
 const adhanSounds: { value: AdhanSoundSetting; label: string }[] = [
+  { value: 'FajrAdhan', label: 'Fajr Adhan' },
   { value: 'NasserAlQatami', label: 'Nasser Al-Qatami' },
   { value: 'iPhoneDefault', label: 'iPhone Default' },
   { value: 'iPhoneRingtone', label: 'iPhone Ringtone' },
   { value: 'Silent', label: 'Silent' },
+];
+const adhanPrayers: { name: AdhanPrayerName; label: string }[] = [
+  { name: 'Fajr', label: 'Fajr' },
+  { name: 'Dhuhr', label: 'Dhuhr / Jumuah' },
+  { name: 'Asr', label: 'Asr' },
+  { name: 'Maghrib', label: 'Maghrib' },
+  { name: 'Isha', label: 'Isha' },
 ];
 
 function clockText(minutes: number) {
@@ -34,12 +42,21 @@ export default function SettingsScreen() {
   const normalAdhan = useAudioPlayer(require('../../../assets/audio/nasser-al-qatami-adhan.mp3'));
   const fajrAdhan = useAudioPlayer(require('../../../assets/audio/fajr-adhan.mp3'));
   const toggleColor = { false: '#CDD1CC', true: colors.teal };
-  const preview = async (kind: 'normal' | 'fajr') => {
-    const player = kind === 'normal' ? normalAdhan : fajrAdhan;
-    const other = kind === 'normal' ? fajrAdhan : normalAdhan;
+  const preview = async (sound: AdhanSoundSetting) => {
+    if (sound !== 'NasserAlQatami' && sound !== 'FajrAdhan') return;
+    const player = sound === 'NasserAlQatami' ? normalAdhan : fajrAdhan;
+    const other = sound === 'NasserAlQatami' ? fajrAdhan : normalAdhan;
     other.pause();
     await player.seekTo(0);
     player.play();
+  };
+  const updatePrayerAdhan = (prayer: AdhanPrayerName, values: Partial<(typeof settings.prayerAdhans)[AdhanPrayerName]>) => {
+    updateSettings({
+      prayerAdhans: {
+        ...settings.prayerAdhans,
+        [prayer]: { ...settings.prayerAdhans[prayer], ...values },
+      },
+    });
   };
   return (
     <Screen title="Settings">
@@ -57,21 +74,37 @@ export default function SettingsScreen() {
       <SectionLabel>PRAYER</SectionLabel>
       <Card style={styles.group}>
         <SettingRow icon="☀" title="Asr method" trailing={<Pressable onPress={() => updateSettings({ madhab: settings.madhab === 'Shafi' ? 'Hanafi' : 'Shafi' })} style={styles.pill}><Text style={styles.pillText}>{settings.madhab}</Text></Pressable>} />
-        <View style={styles.soundSection}>
-          <Text style={styles.soundTitle}>Adhan sound</Text>
-          <View style={styles.soundChoices}>
-            {adhanSounds.map((sound) => {
-              const selected = settings.adhanSound === sound.value;
-              return <Pressable key={sound.value} onPress={() => updateSettings({ adhanSound: sound.value })} style={[styles.soundChoice, selected && styles.soundSelected]}><Text style={[styles.soundChoiceText, selected && styles.soundSelectedText]}>{sound.label}</Text></Pressable>;
-            })}
-          </View>
-          <Text style={styles.soundNote}>Nasser Al-Qatami is the default. The separate Fajr recording is used for Fajr.</Text>
-          <View style={styles.previewRow}>
-            <Pressable onPress={() => preview('normal')} style={styles.previewButton}><Text style={styles.previewText}>▶ Preview normal</Text></Pressable>
-            <Pressable onPress={() => preview('fajr')} style={styles.previewButton}><Text style={styles.previewText}>▶ Preview Fajr</Text></Pressable>
-          </View>
+        <View style={styles.adhanSection}>
+          <Text style={styles.soundTitle}>Adhan by prayer</Text>
+          <Text style={styles.soundNote}>Turn each prayer on or off and choose its audio. Fajr uses the attached Fajr recording by default; all others use Nasser Al-Qatami.</Text>
+          {adhanPrayers.map(({ name, label }) => {
+            const prayerSetting = settings.prayerAdhans[name];
+            return (
+              <View key={name} style={styles.prayerSoundRow}>
+                <View style={styles.prayerSoundHeader}>
+                  <Text style={styles.prayerSoundName}>{label}</Text>
+                  <Switch value={prayerSetting.enabled} onValueChange={(enabled) => updatePrayerAdhan(name, { enabled })} trackColor={toggleColor} />
+                </View>
+                {prayerSetting.enabled ? (
+                  <View style={styles.soundChoices}>
+                    {adhanSounds.map((sound) => {
+                      const selected = prayerSetting.sound === sound.value;
+                      return (
+                        <Pressable key={sound.value} onPress={() => updatePrayerAdhan(name, { sound: sound.value })} style={[styles.soundChoice, selected && styles.soundSelected]}>
+                          <Text style={[styles.soundChoiceText, selected && styles.soundSelectedText]}>{sound.label}</Text>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+                ) : <Text style={styles.offText}>No adhan for this prayer</Text>}
+                {prayerSetting.enabled && (prayerSetting.sound === 'NasserAlQatami' || prayerSetting.sound === 'FajrAdhan') ? (
+                  <Pressable onPress={() => preview(prayerSetting.sound)} style={styles.previewButton}><Text style={styles.previewText}>▶ Preview selected audio</Text></Pressable>
+                ) : null}
+              </View>
+            );
+          })}
           <Pressable onPress={() => { normalAdhan.pause(); fajrAdhan.pause(); }} style={styles.stopButton}><Text style={styles.stopText}>■ Stop preview</Text></Pressable>
-          <Text style={styles.soundBuildNote}>Custom adhan playback works in Expo Go previews. Using it as a scheduled iPhone notification sound requires an installed build.</Text>
+          <Text style={styles.soundBuildNote}>Custom audio can be previewed in Expo Go. Reliable scheduled playback while the app is closed requires an installed iPhone build.</Text>
         </View>
         {settings.jumuahTimes.map((minutes, index) => (
           <Stepper
@@ -85,7 +118,6 @@ export default function SettingsScreen() {
           {settings.jumuahTimes.length < 2 ? <Pressable onPress={() => updateSettings({ jumuahTimes: [...settings.jumuahTimes, settings.jumuahTimes.length ? 15 * 60 : 13 * 60 + 30] })} style={styles.linkButton}><Text style={styles.linkButtonText}>＋ Add Jumuah time</Text></Pressable> : null}
           {settings.jumuahTimes.length ? <Pressable onPress={() => updateSettings({ jumuahTimes: settings.jumuahTimes.slice(0, -1) })} style={styles.linkButton}><Text style={styles.removeText}>Remove last</Text></Pressable> : null}
         </View>
-        <SettingRow icon="♢" title="Adhan alerts" subtitle="Scheduling will be added after phone testing" trailing={<Switch value={settings.adhanAlerts} onValueChange={(value) => updateSettings({ adhanAlerts: value })} trackColor={toggleColor} />} />
         <SettingRow icon="♨" title="Temperature" trailing={<Pressable onPress={() => updateSettings({ temperatureUnit: settings.temperatureUnit === '°F' ? '°C' : '°F' })} style={styles.pill}><Text style={styles.pillText}>{settings.temperatureUnit}</Text></Pressable>} />
       </Card>
       <SectionLabel>WORK</SectionLabel>
@@ -117,16 +149,19 @@ const styles = StyleSheet.create({
   linkButton: { paddingVertical: 9 },
   linkButtonText: { color: colors.sageDark, fontWeight: '800', fontSize: 13 },
   removeText: { color: colors.danger, fontWeight: '700', fontSize: 12 },
-  soundSection: { paddingVertical: 14, gap: 10, borderBottomColor: colors.line, borderBottomWidth: StyleSheet.hairlineWidth },
+  adhanSection: { paddingVertical: 14, gap: 10, borderBottomColor: colors.line, borderBottomWidth: StyleSheet.hairlineWidth },
   soundTitle: { color: colors.ink, fontSize: 16, fontWeight: '700' },
+  prayerSoundRow: { gap: 8, paddingVertical: 12, borderTopColor: colors.line, borderTopWidth: StyleSheet.hairlineWidth },
+  prayerSoundHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  prayerSoundName: { color: colors.ink, fontSize: 15, fontWeight: '800' },
   soundChoices: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   soundChoice: { borderColor: colors.line, borderWidth: 1, borderRadius: 999, paddingHorizontal: 11, paddingVertical: 8 },
   soundSelected: { backgroundColor: colors.sage, borderColor: colors.sage },
   soundChoiceText: { color: colors.secondary, fontSize: 11, fontWeight: '700' },
   soundSelectedText: { color: '#fff' },
   soundNote: { color: colors.secondary, fontSize: 11, lineHeight: 16 },
-  previewRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  previewButton: { backgroundColor: colors.sagePale, borderRadius: 10, paddingHorizontal: 11, paddingVertical: 9 },
+  offText: { color: colors.secondary, fontSize: 12 },
+  previewButton: { alignSelf: 'flex-start', backgroundColor: colors.sagePale, borderRadius: 10, paddingHorizontal: 11, paddingVertical: 9 },
   previewText: { color: colors.sageDark, fontSize: 12, fontWeight: '800' },
   stopButton: { alignSelf: 'flex-start', paddingVertical: 4 },
   stopText: { color: colors.danger, fontSize: 11, fontWeight: '700' },
