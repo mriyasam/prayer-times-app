@@ -785,10 +785,13 @@ export function AppProvider({ children }: PropsWithChildren) {
       prayerReminderIds.current = [];
       if (!prayerCoordinates || settings.prayerReminderMinutes <= 0) return;
       const permission = await Notifications.requestPermissionsAsync();
-      if (permission.status !== 'granted' || !active) return;
-      const tomorrow = new Date();
-      tomorrow.setDate(tomorrow.getDate() + 1);
-      const candidates = [...prayerTimes, ...calculatePrayerTimes(prayerCoordinates.latitude, prayerCoordinates.longitude, settings, tomorrow)]
+      if (!permission.granted || !active) return;
+      const candidates = Array.from({ length: 7 }, (_, dayOffset) => {
+        if (dayOffset === 0) return prayerTimes;
+        const date = new Date();
+        date.setDate(date.getDate() + dayOffset);
+        return calculatePrayerTimes(prayerCoordinates.latitude, prayerCoordinates.longitude, settings, date);
+      }).flat()
         .filter((item) => item.name !== 'Sunrise')
         .sort((left, right) => left.date.getTime() - right.date.getTime());
       const now = Date.now();

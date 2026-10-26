@@ -1,4 +1,5 @@
 import { useAudioPlayer } from 'expo-audio';
+import * as Notifications from 'expo-notifications';
 import { useState } from 'react';
 import { Alert, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 
@@ -51,20 +52,56 @@ export default function SettingsScreen() {
   const fajrAdhan = useAudioPlayer(require('../../../assets/audio/fajr-adhan.mp3'));
   const [playingPrayer, setPlayingPrayer] = useState<AdhanPrayerName | null>(null);
   const [favoriteName, setFavoriteName] = useState('');
+  const [notificationStatus, setNotificationStatus] = useState('');
   const toggleColor = { false: '#CDD1CC', true: colors.teal };
-  const preview = async (prayer: AdhanPrayerName, sound: AdhanSoundSetting) => {
-    if (sound !== 'NasserAlQatami' && sound !== 'FajrAdhan') return;
-    const player = sound === 'NasserAlQatami' ? normalAdhan : fajrAdhan;
-    const other = sound === 'NasserAlQatami' ? fajrAdhan : normalAdhan;
-    other.pause();
-    await player.seekTo(0);
-    player.play();
-    setPlayingPrayer(prayer);
-  };
   const stopPreview = () => {
     normalAdhan.pause();
     fajrAdhan.pause();
     setPlayingPrayer(null);
+  };
+  const requestNotificationPermission = async () => {
+    const permission = await Notifications.requestPermissionsAsync();
+    if (permission.granted) return true;
+    Alert.alert('Notifications are off', 'Allow notifications for Expo Go in iPhone Settings to hear reminder and system-sound previews.');
+    setNotificationStatus('Notification permission is off.');
+    return false;
+  };
+  const preview = async (prayer: AdhanPrayerName, sound: AdhanSoundSetting) => {
+    stopPreview();
+    setNotificationStatus('');
+    if (sound === 'NasserAlQatami' || sound === 'FajrAdhan') {
+      const player = sound === 'NasserAlQatami' ? normalAdhan : fajrAdhan;
+      await player.seekTo(0);
+      player.play();
+      setPlayingPrayer(prayer);
+      return;
+    }
+    if (sound === 'Silent' || !(await requestNotificationPermission())) return;
+    await Notifications.scheduleNotificationAsync({
+      content: {
+        title: `${prayer} sound preview`,
+        body: sound === 'iPhoneRingtone' ? 'iPhone ringtone notification sound' : 'iPhone default notification sound',
+        sound: sound === 'iPhoneRingtone' ? 'defaultRingtone' : 'default',
+        data: { kind: 'sound-preview' },
+      },
+      trigger: null,
+    });
+    setNotificationStatus('Sound preview sent. Check the notification banner and volume.');
+  };
+  const testReminder = async () => {
+    stopPreview();
+    setNotificationStatus('');
+    if (!(await requestNotificationPermission())) return;
+    await Notifications.scheduleNotificationAsync({
+      content: {
+        title: 'Prayer reminder test',
+        body: 'Prayer reminders are allowed on this iPhone.',
+        sound: 'default',
+        data: { kind: 'reminder-test' },
+      },
+      trigger: null,
+    });
+    setNotificationStatus('Test reminder sent. Check the notification banner and volume.');
   };
   const updatePrayerAdhan = (prayer: AdhanPrayerName, values: Partial<(typeof settings.prayerAdhans)[AdhanPrayerName]>) => {
     updateSettings({
@@ -115,6 +152,10 @@ export default function SettingsScreen() {
       <Card style={styles.group}>
         <SettingRow icon="☀" title="Asr method" trailing={<Pressable onPress={() => updateSettings({ madhab: settings.madhab === 'Shafi' ? 'Hanafi' : 'Shafi' })} style={styles.pill}><Text style={styles.pillText}>{settings.madhab === 'Shafi' ? "Shafi’e" : settings.madhab}</Text></Pressable>} />
         <Stepper value={reminderText(settings.prayerReminderMinutes)} label="Next prayer reminder" onChange={(delta) => updateSettings({ prayerReminderMinutes: Math.min(180, Math.max(0, settings.prayerReminderMinutes + delta * 15)) })} />
+        <View style={styles.notificationTestRow}>
+          <Pressable onPress={() => { void testReminder(); }} style={styles.previewButton}><Text style={styles.previewText}>Test reminder</Text></Pressable>
+          {notificationStatus ? <Text style={styles.notificationStatus}>{notificationStatus}</Text> : null}
+        </View>
         <View style={styles.adhanSection}>
           <Text style={styles.soundTitle}>Adhan by prayer</Text>
           <Text style={styles.soundNote}>Turn each prayer on or off and choose its audio. Fajr uses the attached Fajr recording by default; all others use Nasser Al-Qatami.</Text>
@@ -124,7 +165,7 @@ export default function SettingsScreen() {
               <View key={name} style={styles.prayerSoundRow}>
                 <View style={styles.prayerSoundHeader}>
                   <Text style={styles.prayerSoundName}>{label}</Text>
-                  <Switch value={prayerSetting.enabled} onValueChange={(enabled) => updatePrayerAdhan(name, { enabled })} trackColor={toggleColor} />
+                  <Switch value={prayerSetting.enabled} onValueChange={(enabled) => { stopPreview(); updatePrayerAdhan(name, { enabled }); }} trackColor={toggleColor} />
                 </View>
                 {prayerSetting.enabled ? (
                   <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.soundChoices}>
@@ -133,16 +174,16 @@ export default function SettingsScreen() {
                       : sound.value !== 'FajrAdhan').map((sound) => {
                       const selected = prayerSetting.sound === sound.value;
                       return (
-                        <Pressable key={sound.value} onPress={() => updatePrayerAdhan(name, { sound: sound.value })} style={[styles.soundChoice, selected && styles.soundSelected]}>
+                        <Pressable key={sound.value} onPress={() => { stopPreview(); setNotificationStatus(''); updatePrayerAdhan(name, { sound: sound.value }); }} style={[styles.soundChoice, selected && styles.soundSelected]}>
                           <Text style={[styles.soundChoiceText, selected && styles.soundSelectedText]}>{sound.label}</Text>
                         </Pressable>
                       );
                     })}
                   </ScrollView>
                 ) : <Text style={styles.offText}>No adhan for this prayer</Text>}
-                {prayerSetting.enabled && (prayerSetting.sound === 'NasserAlQatami' || prayerSetting.sound === 'FajrAdhan') ? (
+                {prayerSetting.enabled && prayerSetting.sound !== 'Silent' ? (
                   <View style={styles.audioActions}>
-                    <Pressable onPress={() => preview(name, prayerSetting.sound)} style={styles.previewButton}><Text style={styles.previewText}>▶ Preview selected audio</Text></Pressable>
+                    <Pressable onPress={() => { void preview(name, prayerSetting.sound); }} style={styles.previewButton}><Text style={styles.previewText}>▶ Preview selected sound</Text></Pressable>
                     {playingPrayer === name ? <Pressable onPress={stopPreview} style={styles.stopButton}><Text style={styles.stopText}>■ Stop</Text></Pressable> : null}
                   </View>
                 ) : null}
@@ -240,6 +281,8 @@ const styles = StyleSheet.create({
   stepButton: { width: 30, height: 30, borderRadius: 15, backgroundColor: colors.sagePale, alignItems: 'center', justifyContent: 'center' },
   stepText: { color: colors.sageDark, fontSize: 16, fontWeight: '700' },
   stepValue: { minWidth: 42, color: colors.ink, fontSize: 12, fontWeight: '700', textAlign: 'center', fontVariant: ['tabular-nums'] },
+  notificationTestRow: { minHeight: 42, flexDirection: 'row', alignItems: 'center', gap: 8, borderBottomColor: colors.line, borderBottomWidth: StyleSheet.hairlineWidth },
+  notificationStatus: { flex: 1, color: colors.secondary, fontSize: 9, lineHeight: 12 },
   jumuahActions: { minHeight: 48, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
   linkButton: { paddingVertical: 9 },
   linkButtonText: { color: colors.sageDark, fontWeight: '800', fontSize: 13 },
