@@ -10,7 +10,7 @@ export function Screen({ title, children, showPrayerStrip = true }: PropsWithChi
   const { upcomingPrayers } = useApp();
   return (
     <SafeAreaView style={styles.safeArea} edges={['top']}>
-      <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
+      <ScrollView automaticallyAdjustKeyboardInsets keyboardShouldPersistTaps="handled" contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
         <View style={styles.pageHeader}>
           <Text numberOfLines={1} style={styles.appTitle}>Darul Ilm</Text>
           <Text style={styles.pageTitle}>{title}</Text>

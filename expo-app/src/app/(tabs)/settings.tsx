@@ -1,6 +1,6 @@
 import { useAudioPlayer } from 'expo-audio';
 import { useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
+import { Alert, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 
 import { Card, Screen, SectionLabel, SettingRow } from '@/components/primitives';
 import { useApp } from '@/context/app-provider';
@@ -50,6 +50,7 @@ export default function SettingsScreen() {
   const normalAdhan = useAudioPlayer(require('../../../assets/audio/nasser-al-qatami-adhan.mp3'));
   const fajrAdhan = useAudioPlayer(require('../../../assets/audio/fajr-adhan.mp3'));
   const [playingPrayer, setPlayingPrayer] = useState<AdhanPrayerName | null>(null);
+  const [favoriteName, setFavoriteName] = useState('');
   const toggleColor = { false: '#CDD1CC', true: colors.teal };
   const preview = async (prayer: AdhanPrayerName, sound: AdhanSoundSetting) => {
     if (sound !== 'NasserAlQatami' && sound !== 'FajrAdhan') return;
@@ -73,6 +74,27 @@ export default function SettingsScreen() {
       },
     });
   };
+  const saveFavoritePlace = () => {
+    const name = favoriteName.trim();
+    if (!name || !coordinates) return;
+    const existing = settings.favoritePlaces.find((place) => place.name.toLowerCase() === name.toLowerCase());
+    const favorite = {
+      id: existing?.id ?? `${Date.now()}`,
+      name,
+      address: locationAddress || locationLabel,
+      latitude: coordinates.latitude,
+      longitude: coordinates.longitude,
+      radiusMeters: 100,
+    };
+    updateSettings({ favoritePlaces: [favorite, ...settings.favoritePlaces.filter((place) => place.id !== existing?.id)] });
+    setFavoriteName('');
+  };
+  const confirmRemoveFavorite = (id: string, name: string) => {
+    Alert.alert('Remove favorite place?', `${name} will no longer be recognized automatically.`, [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Remove', style: 'destructive', onPress: () => updateSettings({ favoritePlaces: settings.favoritePlaces.filter((place) => place.id !== id) }) },
+    ]);
+  };
   return (
     <Screen title="Settings">
       {!coordinates ? (
@@ -89,6 +111,32 @@ export default function SettingsScreen() {
           </View>
         </View>
       )}
+      <SectionLabel>FAVORITE PLACES</SectionLabel>
+      <Card style={styles.favoriteCard}>
+        <Text style={styles.favoriteHelp}>Name and save where you are now. The app will recognize it whenever you are within 100 m.</Text>
+        <View style={styles.favoriteAddRow}>
+          <TextInput
+            value={favoriteName}
+            onChangeText={setFavoriteName}
+            onSubmitEditing={saveFavoritePlace}
+            placeholder="Parents’ home, school…"
+            returnKeyType="done"
+            style={styles.favoriteInput}
+          />
+          <Pressable disabled={!favoriteName.trim() || !coordinates} onPress={saveFavoritePlace} style={[styles.favoriteSave, (!favoriteName.trim() || !coordinates) && styles.disabled]}>
+            <Text style={styles.favoriteSaveText}>Save here</Text>
+          </Pressable>
+        </View>
+        {settings.favoritePlaces.map((place) => (
+          <View key={place.id} style={styles.favoriteRow}>
+            <View style={styles.favoriteCopy}>
+              <Text style={styles.favoriteName}>{place.name}</Text>
+              <Text style={styles.favoriteAddress}>{place.address}</Text>
+            </View>
+            <Pressable hitSlop={8} onPress={() => confirmRemoveFavorite(place.id, place.name)} style={styles.favoriteRemove}><Text style={styles.favoriteRemoveText}>Remove</Text></Pressable>
+          </View>
+        ))}
+      </Card>
       <SectionLabel>PRAYER SETTINGS</SectionLabel>
       <Card style={styles.group}>
         <SettingRow icon="☀" title="Asr method" trailing={<Pressable onPress={() => updateSettings({ madhab: settings.madhab === 'Shafi' ? 'Hanafi' : 'Shafi' })} style={styles.pill}><Text style={styles.pillText}>{settings.madhab === 'Shafi' ? "Shafi’e" : settings.madhab}</Text></Pressable>} />
@@ -172,6 +220,19 @@ const styles = StyleSheet.create({
   locationValue: { flex: 1, alignItems: 'flex-end' },
   locationName: { color: '#fff', fontSize: 13, fontWeight: '800', textAlign: 'right' },
   locationAddress: { color: '#C8D8CB', fontSize: 9, lineHeight: 12, marginTop: 2, textAlign: 'right' },
+  favoriteCard: { paddingVertical: 10, gap: 8 },
+  favoriteHelp: { color: colors.secondary, fontSize: 10, lineHeight: 14 },
+  favoriteAddRow: { flexDirection: 'row', alignItems: 'center', gap: 7 },
+  favoriteInput: { flex: 1, minWidth: 0, minHeight: 40, borderColor: colors.line, borderWidth: 1, borderRadius: 10, backgroundColor: '#FBFBF8', color: colors.ink, fontSize: 13, paddingHorizontal: 11 },
+  favoriteSave: { borderRadius: 10, backgroundColor: colors.sage, paddingHorizontal: 11, paddingVertical: 11 },
+  favoriteSaveText: { color: '#fff', fontSize: 11, fontWeight: '800' },
+  disabled: { opacity: 0.45 },
+  favoriteRow: { minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 8, borderTopColor: colors.line, borderTopWidth: StyleSheet.hairlineWidth, paddingTop: 7 },
+  favoriteCopy: { flex: 1, minWidth: 0 },
+  favoriteName: { color: colors.ink, fontSize: 13, fontWeight: '800' },
+  favoriteAddress: { color: colors.secondary, fontSize: 10, lineHeight: 14, marginTop: 2 },
+  favoriteRemove: { paddingHorizontal: 5, paddingVertical: 7 },
+  favoriteRemoveText: { color: colors.danger, fontSize: 10, fontWeight: '700' },
   group: { paddingVertical: 0, gap: 0 },
   pill: { minWidth: 54, paddingHorizontal: 10, paddingVertical: 6, backgroundColor: colors.sagePale, borderRadius: 999, alignItems: 'center' },
   pillText: { color: colors.sageDark, fontWeight: '700' },

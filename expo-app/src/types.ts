@@ -11,6 +11,8 @@ export type PrayerAdhanSetting = { enabled: boolean; sound: AdhanSoundSetting };
 export type PrayerTimeItem = { name: PrayerName; date: Date; jamaatDate?: Date };
 export type WorkSession = { id: string; clockIn: string; clockOut?: string };
 export type PurchasePriceOffer = { store: string; price: string; brand?: string };
+export type PurchaseHistoryEntry = { id: string; name: string; store: string; price: string; brand?: string; checkedAt: string };
+export type FavoritePlace = { id: string; name: string; address: string; latitude: number; longitude: number; radiusMeters: number };
 export type PurchaseItem = {
   id: string;
   name: string;
@@ -61,4 +63,5 @@ export type AppSettings = {
   remindBeforeMinutes: number;
   workRadiusMeters: number;
   workLocation: WorkLocation | null;
+  favoritePlaces: FavoritePlace[];
 };

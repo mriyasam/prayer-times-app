@@ -17,7 +17,7 @@ import { calculatePrayerTimes, dayKey, formatTime, getNextPrayer, getUpcomingPra
 import { addressesMatch, assignedWorkPlaceForEmail, knownPlaces, needsHalalOnly } from '@/lib/known-places';
 import { applyPublishedTimetable, fetchMasjidTimetable, PublishedTimetable } from '@/lib/masjid-timetables';
 import { isSupabaseConfigured, supabase } from '@/lib/supabase';
-import { AppSettings, PrayerName, PrayerStatus, PrayerTimeItem, PurchaseItem, PurchasePriceOffer, TrackablePrayer, WorkSession } from '@/types';
+import { AppSettings, PrayerName, PrayerStatus, PrayerTimeItem, PurchaseHistoryEntry, PurchaseItem, PurchasePriceOffer, TrackablePrayer, WorkSession } from '@/types';
 
 Notifications.setNotificationHandler({
   handleNotification: async () => ({
@@ -54,6 +54,7 @@ const defaultSettings: AppSettings = {
   remindBeforeMinutes: 10,
   workRadiusMeters: 100,
   workLocation: null,
+  favoritePlaces: [],
 };
 
 type Coordinates = { latitude: number; longitude: number };
@@ -81,6 +82,7 @@ type StoredState = {
   statuses: Record<string, PrayerStatuses>;
   workSessions: WorkSession[];
   purchaseItems: PurchaseItem[];
+  purchaseHistory: PurchaseHistoryEntry[];
   purchaseHousehold: PurchaseHousehold | null;
   settings: AppSettings;
 };
@@ -104,6 +106,7 @@ type AppContextValue = {
   masjidTimesStatus: 'calculated' | 'loading' | 'live' | 'fallback';
   workSessions: WorkSession[];
   purchaseItems: PurchaseItem[];
+  purchaseHistory: PurchaseHistoryEntry[];
   purchaseHousehold: PurchaseHousehold | null;
   purchaseSyncStatus: PurchaseSyncStatus;
   purchaseSyncError: string | null;
@@ -221,6 +224,7 @@ export function AppProvider({ children }: PropsWithChildren) {
   const [statuses, setStatuses] = useState<StoredState['statuses']>({});
   const [workSessions, setWorkSessions] = useState<WorkSession[]>([]);
   const [purchaseItems, setPurchaseItems] = useState<PurchaseItem[]>([]);
+  const [purchaseHistory, setPurchaseHistory] = useState<PurchaseHistoryEntry[]>([]);
   const [purchaseHousehold, setPurchaseHousehold] = useState<PurchaseHousehold | null>(null);
   const [purchaseSyncStatus, setPurchaseSyncStatus] = useState<PurchaseSyncStatus>('local');
   const [purchaseSyncError, setPurchaseSyncError] = useState<string | null>(null);
@@ -246,6 +250,7 @@ export function AppProvider({ children }: PropsWithChildren) {
         setStatuses(normalizeStoredPrayerStatuses(parsed.statuses ?? {}));
         setWorkSessions(parsed.workSessions ?? []);
         setPurchaseItems(parsed.purchaseItems ?? []);
+        setPurchaseHistory(parsed.purchaseHistory ?? []);
         setPurchaseHousehold(parsed.purchaseHousehold ?? null);
         setSettings({
           ...defaultSettings,
@@ -264,10 +269,10 @@ export function AppProvider({ children }: PropsWithChildren) {
 
   useEffect(() => {
     if (!hydrated) return;
-    AsyncStorage.setItem(STORAGE_KEY, JSON.stringify({ statuses, workSessions, purchaseItems, purchaseHousehold, settings })).catch(() => {
+    AsyncStorage.setItem(STORAGE_KEY, JSON.stringify({ statuses, workSessions, purchaseItems, purchaseHistory, purchaseHousehold, settings })).catch(() => {
       // Keep the current session usable if persistence temporarily fails.
     });
-  }, [hydrated, purchaseHousehold, purchaseItems, settings, statuses, workSessions]);
+  }, [hydrated, purchaseHistory, purchaseHousehold, purchaseItems, settings, statuses, workSessions]);
 
   useEffect(() => {
     if (!hydrated || !authEmail) return;
@@ -510,6 +515,15 @@ export function AppProvider({ children }: PropsWithChildren) {
   }, [ensureSupabaseSession, hydrated, loadRemotePrayerStatuses, loadRemotePurchaseItems, purchaseHousehold]);
 
   const resolveLocationDetails = useCallback(async (current: Coordinates): Promise<LocationDetails> => {
+    const favorite = settings.favoritePlaces
+      .map((place) => ({ ...place, distance: distanceMeters(current, place) }))
+      .sort((left, right) => left.distance - right.distance)[0];
+    if (favorite && favorite.distance <= favorite.radiusMeters) return {
+      label: favorite.name,
+      address: favorite.address,
+      city: favorite.address.match(/Edmonton/i) ? 'Edmonton' : 'Current location',
+    };
+
     if (!knownPlaceCoordinates.current) {
       const resolved = await Promise.all(knownPlaces.map(async (place) => {
         const results = await Location.geocodeAsync(place.address).catch(() => []);
@@ -521,7 +535,7 @@ export function AppProvider({ children }: PropsWithChildren) {
     const nearest = knownPlaceCoordinates.current
       .map((place) => ({ ...place, distance: distanceMeters(current, place) }))
       .sort((left, right) => left.distance - right.distance)[0];
-    if (nearest && nearest.distance <= 200) return {
+    if (nearest && nearest.distance <= 100) return {
       label: nearest.name,
       address: nearest.address,
       city: 'Edmonton',
@@ -541,7 +555,7 @@ export function AppProvider({ children }: PropsWithChildren) {
       address: [street, place.city, place.region, place.postalCode].filter(Boolean).join(', '),
       city,
     };
-  }, []);
+  }, [settings.favoritePlaces]);
 
   const loadCurrentTemperature = useCallback(async (current: Coordinates) => {
     const areaLatitude = Math.round(current.latitude * 10) / 10;
@@ -925,12 +939,23 @@ export function AppProvider({ children }: PropsWithChildren) {
   }, [loadRemotePurchaseItems, purchaseHousehold]);
 
   const savePurchasePrice = useCallback((id: string, price: string, store: string) => {
+    const item = purchaseItems.find((candidate) => candidate.id === id);
+    const trimmedPrice = price.trim();
+    const trimmedStore = store.trim();
+    if (item && trimmedPrice && trimmedStore) {
+      const historyEntry: PurchaseHistoryEntry = {
+        id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        name: item.name,
+        store: trimmedStore,
+        price: trimmedPrice,
+        checkedAt: new Date().toISOString(),
+      };
+      setPurchaseHistory((current) => [historyEntry, ...current].slice(0, 250));
+    }
     if (purchaseHousehold) {
       void Promise.resolve().then(async () => {
         setPurchaseSyncStatus('syncing');
         setPurchaseSyncError(null);
-        const trimmedPrice = price.trim();
-        const trimmedStore = store.trim();
         const { error } = await supabase.from('purchase_items').update({
           best_price: trimmedPrice || null,
           best_store: trimmedStore || null,
@@ -951,7 +976,7 @@ export function AppProvider({ children }: PropsWithChildren) {
       bestStore: store.trim() || undefined,
       priceCheckedAt: new Date().toISOString(),
     } : item));
-  }, [loadRemotePurchaseItems, purchaseHousehold]);
+  }, [loadRemotePurchaseItems, purchaseHousehold, purchaseItems]);
 
   const createPurchaseHousehold = useCallback(async () => {
     setPurchaseSyncStatus('connecting');
@@ -1047,6 +1072,7 @@ export function AppProvider({ children }: PropsWithChildren) {
     masjidTimesStatus: effectiveMasjidTimesStatus,
     workSessions,
     purchaseItems,
+    purchaseHistory,
     purchaseHousehold,
     purchaseSyncStatus,
     purchaseSyncError,
@@ -1094,6 +1120,7 @@ export function AppProvider({ children }: PropsWithChildren) {
     effectiveMasjidTimesStatus,
     workSessions,
     purchaseItems,
+    purchaseHistory,
     purchaseHousehold,
     purchaseSyncStatus,
     purchaseSyncError,

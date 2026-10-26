@@ -55,6 +55,7 @@ export default function PurchaseScreen() {
     createPurchaseHousehold,
     joinPurchaseHousehold,
     purchaseHousehold,
+    purchaseHistory,
     purchaseItems,
     purchaseSyncError,
     purchaseSyncStatus,
@@ -63,6 +64,7 @@ export default function PurchaseScreen() {
     togglePurchaseItem,
   } = useApp();
   const [name, setName] = useState('');
+  const [historyQuery, setHistoryQuery] = useState('');
   const [familyCode, setFamilyCode] = useState('');
   const [expanded, setExpanded] = useState<string | null>(null);
   const [priceTip, setPriceTip] = useState<string | null>(null);
@@ -78,6 +80,30 @@ export default function PurchaseScreen() {
     if (left.completed !== right.completed) return Number(left.completed) - Number(right.completed);
     return left.name.localeCompare(right.name, undefined, { sensitivity: 'base' });
   }), [purchaseItems]);
+  const historyResults = useMemo(() => {
+    const query = historyQuery.trim().toLowerCase();
+    if (query.length < 2) return [];
+    const products = new Map<string, { name: string; offers: { store: string; price: string; brand?: string; checkedAt?: string }[] }>();
+    const addOffer = (itemName: string, store?: string, itemPrice?: string, brand?: string, checkedAt?: string) => {
+      if (!store || !itemPrice || !itemName.toLowerCase().includes(query)) return;
+      const key = itemName.trim().toLowerCase();
+      const product = products.get(key) ?? { name: itemName.trim(), offers: [] };
+      product.offers.push({ store, price: itemPrice, brand, checkedAt });
+      products.set(key, product);
+    };
+    purchaseHistory.forEach((entry) => addOffer(entry.name, entry.store, entry.price, entry.brand, entry.checkedAt));
+    purchaseItems.forEach((item) => {
+      addOffer(item.name, item.bestStore, item.bestPrice, undefined, item.priceCheckedAt);
+      (item.crawlOffers ?? []).forEach((offer) => addOffer(item.name, offer.store, offer.price, offer.brand, item.crawlCheckedAt));
+      addOffer(item.name, item.crawlStore, item.crawlPrice, item.crawlBrand, item.crawlCheckedAt);
+    });
+    return [...products.values()].map((product) => ({
+      ...product,
+      offers: product.offers.filter((offer, index, all) => all.findIndex((candidate) =>
+        candidate.store.toLowerCase() === offer.store.toLowerCase() && displayPrice(candidate.price) === displayPrice(offer.price),
+      ) === index).sort((left, right) => (numericPrice(left.price) ?? Number.MAX_VALUE) - (numericPrice(right.price) ?? Number.MAX_VALUE)),
+    })).sort((left, right) => left.name.localeCompare(right.name)).slice(0, 8);
+  }, [historyQuery, purchaseHistory, purchaseItems]);
 
   const add = () => { addPurchaseItem(name); setName(''); };
   const editPrice = (item: PurchaseItem) => {
@@ -131,6 +157,38 @@ export default function PurchaseScreen() {
           {purchaseSyncError ? <Text style={styles.syncError}>{purchaseSyncError}</Text> : null}
         </Card>
       )}
+      <SectionLabel>PRICE HISTORY</SectionLabel>
+      <View style={styles.historySearchRow}>
+        <TextInput
+          value={historyQuery}
+          onChangeText={setHistoryQuery}
+          placeholder="Search past products and prices"
+          autoCorrect={false}
+          returnKeyType="search"
+          style={[styles.input, styles.historySearch]}
+        />
+        {historyQuery ? <Pressable hitSlop={8} onPress={() => setHistoryQuery('')} style={styles.clearSearch}><Text style={styles.clearSearchText}>×</Text></Pressable> : null}
+      </View>
+      {historyQuery.trim().length >= 2 ? (
+        historyResults.length ? <Card style={styles.historyCard}>
+          {historyResults.map((product, productIndex) => (
+            <View key={product.name.toLowerCase()} style={[styles.historyProduct, productIndex > 0 && styles.historyDivider]}>
+              <View style={styles.historyProductHeader}>
+                <Text style={styles.historyProductName}>{product.name}</Text>
+                <Pressable onPress={() => { setName(product.name); setHistoryQuery(''); }} style={styles.useHistoryButton}><Text style={styles.useHistoryText}>Use item</Text></Pressable>
+              </View>
+              <View style={styles.historyOffers}>
+                {product.offers.map((offer, offerIndex) => (
+                  <View key={`${offer.store}-${offer.price}`} style={[styles.historyOffer, offerIndex === 0 && styles.historyBestOffer]}>
+                    <Text numberOfLines={1} style={[styles.historyStore, offerIndex === 0 && styles.historyBestText]}>{offerIndex === 0 ? 'BEST · ' : ''}{offer.store}{offer.brand ? ` · ${offer.brand}` : ''}</Text>
+                    <Text style={[styles.historyPrice, offerIndex === 0 && styles.historyBestText]}>{displayPrice(offer.price)}</Text>
+                  </View>
+                ))}
+              </View>
+            </View>
+          ))}
+        </Card> : <Text style={styles.noHistory}>No saved prices match “{historyQuery.trim()}” yet.</Text>
+      ) : null}
       <SectionLabel>SHOPPING ITEMS</SectionLabel>
       {purchaseItems.length === 0 ? <Card><Text style={styles.empty}>Add an item to start your list.</Text></Card> : (
         <Card style={styles.listCard}>
@@ -236,6 +294,24 @@ const styles = StyleSheet.create({
   syncStripStatus: { color: colors.secondary, fontSize: 9, fontWeight: '800', textTransform: 'uppercase' },
   syncError: { color: colors.danger, fontSize: 11, lineHeight: 16 },
   help: { color: colors.secondary, fontSize: 11, lineHeight: 16 },
+  historySearchRow: { position: 'relative', justifyContent: 'center' },
+  historySearch: { paddingRight: 40 },
+  clearSearch: { position: 'absolute', right: 8, width: 30, height: 30, borderRadius: 15, backgroundColor: colors.sagePale, alignItems: 'center', justifyContent: 'center' },
+  clearSearchText: { color: colors.sageDark, fontSize: 20, lineHeight: 22 },
+  historyCard: { paddingVertical: 8, gap: 0 },
+  historyProduct: { paddingVertical: 8, gap: 7 },
+  historyDivider: { borderTopColor: colors.line, borderTopWidth: StyleSheet.hairlineWidth },
+  historyProductHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+  historyProductName: { flex: 1, color: colors.ink, fontSize: 14, fontWeight: '900' },
+  useHistoryButton: { borderRadius: 999, backgroundColor: colors.sagePale, paddingHorizontal: 9, paddingVertical: 6 },
+  useHistoryText: { color: colors.sageDark, fontSize: 10, fontWeight: '800' },
+  historyOffers: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  historyOffer: { minWidth: '47%', flexGrow: 1, borderRadius: 10, borderColor: colors.line, borderWidth: 1, paddingHorizontal: 9, paddingVertical: 7 },
+  historyBestOffer: { backgroundColor: '#E6F5F2', borderColor: '#B9E1DA' },
+  historyStore: { color: colors.secondary, fontSize: 9, fontWeight: '700' },
+  historyPrice: { color: colors.ink, fontSize: 14, fontWeight: '900', marginTop: 2, fontVariant: ['tabular-nums'] },
+  historyBestText: { color: colors.teal },
+  noHistory: { color: colors.secondary, fontSize: 11, textAlign: 'center', paddingVertical: 3 },
   empty: { color: colors.secondary, textAlign: 'center' },
   listCard: { paddingVertical: 2, gap: 0 },
   storeGroupHeader: { marginHorizontal: -2, marginTop: 4, paddingHorizontal: 8, paddingVertical: 6, borderRadius: 8, backgroundColor: colors.sagePale, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
