@@ -21,6 +21,7 @@ expo-app/node_modules/
 expo-app/.expo/
 expo-app/dist/
 expo-app/dist-test/
+expo-qr.png
 
 # Secrets and local configuration
 .env
