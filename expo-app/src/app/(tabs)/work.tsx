@@ -1,4 +1,7 @@
-import { StyleSheet, Text, View } from 'react-native';
+import * as Location from 'expo-location';
+import { useMemo, useState } from 'react';
+import { Linking, Pressable, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
+import MapView, { Circle, Marker } from 'react-native-maps';
 
 import { Card, PrimaryButton, Screen, SectionLabel } from '@/components/primitives';
 import { useApp } from '@/context/app-provider';
@@ -8,13 +11,96 @@ function clockText(minutes: number) {
   return `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
 }
 
-function durationText(start: string, end?: string) {
-  const minutes = Math.max(0, Math.floor(((end ? new Date(end) : new Date()).getTime() - new Date(start).getTime()) / 60000));
+function sessionMinutes(start: string, end?: string) {
+  return Math.max(0, Math.floor(((end ? new Date(end) : new Date()).getTime() - new Date(start).getTime()) / 60000));
+}
+
+function durationText(minutes: number) {
   return `${Math.floor(minutes / 60)}h ${String(minutes % 60).padStart(2, '0')}m`;
 }
 
+function startOfWeek(date: Date) {
+  const start = new Date(date.getFullYear(), date.getMonth(), date.getDate());
+  start.setDate(start.getDate() - start.getDay());
+  return start;
+}
+
+function endOfWeek(start: Date) {
+  const end = new Date(start);
+  end.setDate(end.getDate() + 6);
+  end.setHours(23, 59, 59, 999);
+  return end;
+}
+
+function weekLabel(start: Date) {
+  const end = endOfWeek(start);
+  const month = start.toLocaleDateString([], { month: 'long' });
+  const startText = start.toLocaleDateString([], { month: 'short', day: 'numeric' });
+  const endText = end.toLocaleDateString([], { month: 'short', day: 'numeric' });
+  return `${month} • ${startText}–${endText}`;
+}
+
+function verifiedAddress(place: Location.LocationGeocodedAddress, fallback: string) {
+  return [place.name, place.street, place.city, place.region, place.postalCode, place.country]
+    .filter((part, index, parts) => Boolean(part) && parts.indexOf(part) === index)
+    .join(', ') || fallback;
+}
+
 export default function WorkScreen() {
-  const { activeSession, settings, toggleWorkSession, workSessions } = useApp();
+  const { activeSession, insideWorkRadius, requestLocation, settings, toggleWorkSession, updateSettings, workSessions } = useApp();
+  const [address, setAddress] = useState(settings.workLocation?.address ?? '4525 101 St NW, Edmonton, AB');
+  const [searching, setSearching] = useState(false);
+  const [addressMessage, setAddressMessage] = useState<string | null>(null);
+  const [weekOpen, setWeekOpen] = useState(false);
+  const [selectedWeek, setSelectedWeek] = useState(startOfWeek(new Date()));
+  const toggleColor = { false: '#CDD1CC', true: colors.teal };
+
+  const weeks = useMemo(() => Array.from({ length: 12 }, (_, index) => {
+    const date = startOfWeek(new Date());
+    date.setDate(date.getDate() - index * 7);
+    return date;
+  }), []);
+
+  const weekSessions = useMemo(() => {
+    const end = endOfWeek(selectedWeek);
+    return workSessions.filter((session) => {
+      const start = new Date(session.clockIn);
+      return start >= selectedWeek && start <= end;
+    }).sort((a, b) => new Date(a.clockIn).getTime() - new Date(b.clockIn).getTime());
+  }, [selectedWeek, workSessions]);
+  const totalMinutes = weekSessions.reduce((total, session) => total + sessionMinutes(session.clockIn, session.clockOut), 0);
+
+  const findAddress = async () => {
+    if (!address.trim()) return;
+    setSearching(true);
+    setAddressMessage(null);
+    try {
+      await requestLocation();
+      const matches = await Location.geocodeAsync(address.trim());
+      const match = matches[0];
+      if (!match) {
+        setAddressMessage('No reliable map match was found. Add the city, province, and postal code.');
+        return;
+      }
+      const places = await Location.reverseGeocodeAsync({ latitude: match.latitude, longitude: match.longitude });
+      const label = places[0] ? verifiedAddress(places[0], address.trim()) : address.trim();
+      updateSettings({
+        workLocation: {
+          address: address.trim(),
+          verifiedAddress: label,
+          latitude: match.latitude,
+          longitude: match.longitude,
+        },
+      });
+      setAddressMessage('Map match saved. The reminder zone is the 100 m circle.');
+    } catch {
+      setAddressMessage('Address search is unavailable. Check your connection and Location permission.');
+    } finally {
+      setSearching(false);
+    }
+  };
+
+  const workLocation = settings.workLocation;
   return (
     <Screen title="Work">
       <Card style={styles.hero}>
@@ -23,16 +109,59 @@ export default function WorkScreen() {
         {activeSession ? <Text style={styles.started}>Started {new Date(activeSession.clockIn).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</Text> : null}
         <PrimaryButton label={activeSession ? 'Clock out' : 'Clock in'} icon="↪" onPress={toggleWorkSession} />
       </Card>
-      <SectionLabel>HISTORY</SectionLabel>
-      {workSessions.length === 0 ? (
-        <Card><Text style={styles.empty}>Your completed shifts will appear here.</Text></Card>
-      ) : workSessions.map((session) => (
+
+      <SectionLabel>WORK LOCATION</SectionLabel>
+      <Card>
+        <TextInput value={address} onChangeText={setAddress} placeholder="Enter a Canadian address" autoCapitalize="words" returnKeyType="search" onSubmitEditing={findAddress} style={styles.input} />
+        <PrimaryButton label={searching ? 'Checking address…' : 'Find and verify on map'} onPress={findAddress} />
+        {addressMessage ? <Text style={styles.message}>{addressMessage}</Text> : null}
+        {workLocation ? (
+          <>
+            <Text style={styles.verified}>✓ {workLocation.verifiedAddress}</Text>
+            <View style={styles.mapFrame}>
+              <MapView
+                style={StyleSheet.absoluteFill}
+                region={{ latitude: workLocation.latitude, longitude: workLocation.longitude, latitudeDelta: 0.004, longitudeDelta: 0.004 }}
+                scrollEnabled={false}
+                zoomEnabled={false}>
+                <Marker coordinate={workLocation} title="Work" description={workLocation.verifiedAddress} />
+                <Circle center={workLocation} radius={settings.workRadiusMeters} fillColor="rgba(13,156,146,0.18)" strokeColor={colors.teal} strokeWidth={2} />
+              </MapView>
+            </View>
+            <View style={styles.zoneRow}>
+              <Text style={styles.zone}>{insideWorkRadius ? 'Inside 100 m zone' : '100 m arrival zone active'}</Text>
+              <Pressable onPress={() => Linking.openURL(`https://www.google.com/maps/search/?api=1&query=${workLocation.latitude},${workLocation.longitude}`)}><Text style={styles.mapLink}>Open Google Maps</Text></Pressable>
+            </View>
+          </>
+        ) : null}
+        <View style={styles.switchRow}><Text style={styles.switchLabel}>Sound</Text><Switch value={settings.sound} onValueChange={(sound) => updateSettings({ sound })} trackColor={toggleColor} /></View>
+        <View style={styles.switchRow}><Text style={styles.switchLabel}>Vibrate</Text><Switch value={settings.vibrate} onValueChange={(vibrate) => updateSettings({ vibrate })} trackColor={toggleColor} /></View>
+        <Text style={styles.limit}>Expo Go can monitor this zone while the app is open. Closed-app arrival reminders require an installed iOS build.</Text>
+      </Card>
+
+      <SectionLabel>WORK HISTORY</SectionLabel>
+      <Pressable onPress={() => setWeekOpen((open) => !open)} style={styles.weekSelector}>
+        <Text style={styles.weekSelectorText}>{weekLabel(selectedWeek)}</Text><Text style={styles.chevron}>{weekOpen ? '⌃' : '⌄'}</Text>
+      </Pressable>
+      {weekOpen ? (
+        <Card style={styles.weekMenu}>
+          {weeks.map((week) => (
+            <Pressable key={week.toISOString()} onPress={() => { setSelectedWeek(week); setWeekOpen(false); }} style={styles.weekOption}>
+              <Text style={[styles.weekOptionText, week.getTime() === selectedWeek.getTime() && styles.weekOptionSelected]}>{weekLabel(week)}</Text>
+            </Pressable>
+          ))}
+        </Card>
+      ) : null}
+      <Card style={styles.totalCard}><Text style={styles.totalLabel}>WEEKLY TOTAL</Text><Text style={styles.total}>{durationText(totalMinutes)}</Text><Text style={styles.sunSat}>Sunday to Saturday</Text></Card>
+      {weekSessions.length === 0 ? (
+        <Card><Text style={styles.empty}>No work hours saved for this week.</Text></Card>
+      ) : weekSessions.map((session) => (
         <Card key={session.id} style={styles.session}>
           <View>
-            <Text style={styles.day}>{new Date(session.clockIn).toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' })}</Text>
+            <Text style={styles.day}>{new Date(session.clockIn).toLocaleDateString([], { weekday: 'long', month: 'short', day: 'numeric' })}</Text>
             <Text style={styles.range}>{new Date(session.clockIn).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })} – {session.clockOut ? new Date(session.clockOut).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : 'Now'}</Text>
           </View>
-          <Text style={styles.duration}>{durationText(session.clockIn, session.clockOut)}</Text>
+          <Text style={styles.duration}>{durationText(sessionMinutes(session.clockIn, session.clockOut))}</Text>
         </Card>
       ))}
     </Screen>
@@ -44,6 +173,27 @@ const styles = StyleSheet.create({
   eyebrow: { color: colors.secondary, fontSize: 12, fontWeight: '800', letterSpacing: 1.2 },
   schedule: { color: colors.ink, fontSize: 32, fontWeight: '700', marginVertical: 4, fontVariant: ['tabular-nums'] },
   started: { color: colors.secondary, fontSize: 14 },
+  input: { minHeight: 48, borderColor: colors.line, borderWidth: 1, borderRadius: 12, paddingHorizontal: 14, color: colors.ink, backgroundColor: '#FBFBF8', fontSize: 15 },
+  message: { color: colors.secondary, fontSize: 12, lineHeight: 18 },
+  verified: { color: colors.sageDark, fontSize: 13, fontWeight: '700', lineHeight: 18 },
+  mapFrame: { height: 220, overflow: 'hidden', borderRadius: 14, borderColor: colors.line, borderWidth: 1 },
+  zoneRow: { flexDirection: 'row', justifyContent: 'space-between', gap: 10 },
+  zone: { color: colors.teal, fontWeight: '700', fontSize: 12 },
+  mapLink: { color: colors.sageDark, fontWeight: '800', fontSize: 12 },
+  switchRow: { minHeight: 48, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', borderTopColor: colors.line, borderTopWidth: StyleSheet.hairlineWidth },
+  switchLabel: { color: colors.ink, fontSize: 15, fontWeight: '600' },
+  limit: { color: colors.secondary, fontSize: 11, lineHeight: 16 },
+  weekSelector: { backgroundColor: colors.card, borderWidth: 1, borderColor: colors.line, borderRadius: 14, minHeight: 50, paddingHorizontal: 16, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  weekSelectorText: { color: colors.ink, fontSize: 15, fontWeight: '700' },
+  chevron: { color: colors.sageDark, fontSize: 18 },
+  weekMenu: { paddingVertical: 4, gap: 0 },
+  weekOption: { paddingVertical: 12, borderBottomColor: colors.line, borderBottomWidth: StyleSheet.hairlineWidth },
+  weekOptionText: { color: colors.secondary, fontSize: 14 },
+  weekOptionSelected: { color: colors.sageDark, fontWeight: '800' },
+  totalCard: { backgroundColor: colors.sageDark },
+  totalLabel: { color: '#D8E5D8', fontSize: 11, fontWeight: '800', letterSpacing: 1.2 },
+  total: { color: '#fff', fontSize: 30, fontWeight: '800' },
+  sunSat: { color: '#D8E5D8', fontSize: 12 },
   empty: { color: colors.secondary, textAlign: 'center' },
   session: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   day: { color: colors.ink, fontSize: 16, fontWeight: '700' },

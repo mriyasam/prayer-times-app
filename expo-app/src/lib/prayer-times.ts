@@ -1,6 +1,24 @@
 import { CalculationMethod, Coordinates, Madhab, PrayerTimes, Qibla } from 'adhan';
 
-import { AppSettings, PrayerName, PrayerTimeItem } from '@/types';
+import { AppSettings, CalculationMethodSetting, PrayerName, PrayerTimeItem } from '@/types';
+
+export const calculationMethodLabels: Record<CalculationMethodSetting, string> = {
+  NorthAmerica: 'North America (ISNA)',
+  MuslimWorldLeague: 'Muslim World League',
+  UmmAlQura: 'Umm al-Qura',
+  Egyptian: 'Egyptian Authority',
+  Karachi: 'University of Karachi',
+};
+
+function calculationParameters(method: CalculationMethodSetting) {
+  switch (method) {
+    case 'NorthAmerica': return CalculationMethod.NorthAmerica();
+    case 'UmmAlQura': return CalculationMethod.UmmAlQura();
+    case 'Egyptian': return CalculationMethod.Egyptian();
+    case 'Karachi': return CalculationMethod.Karachi();
+    default: return CalculationMethod.MuslimWorldLeague();
+  }
+}
 
 export function calculatePrayerTimes(
   latitude: number,
@@ -8,7 +26,7 @@ export function calculatePrayerTimes(
   settings: AppSettings,
   date = new Date(),
 ): PrayerTimeItem[] {
-  const parameters = CalculationMethod.MuslimWorldLeague();
+  const parameters = calculationParameters(settings.calculationMethod);
   parameters.madhab = settings.madhab === 'Hanafi' ? Madhab.Hanafi : Madhab.Shafi;
   const times = new PrayerTimes(new Coordinates(latitude, longitude), date, parameters);
   const values: [PrayerName, Date][] = [

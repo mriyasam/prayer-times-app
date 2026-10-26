@@ -1,14 +1,14 @@
 {
   "expo": {
-    "name": "Darul Ilm",
+    "name": "Darul Ilm - Prayer Times & Timesheet App",
     "slug": "darul-ilm-prayer-times-app",
     "version": "1.0.0",
     "orientation": "portrait",
-    "icon": "./assets/images/icon.png",
+    "icon": "./assets/images/app-icon.png",
     "scheme": "darulilm",
     "userInterfaceStyle": "light",
     "ios": {
-      "icon": "./assets/expo.icon"
+      "icon": "./assets/images/app-icon.png"
     },
     "android": {
       "adaptiveIcon": {
@@ -21,16 +21,17 @@
     },
     "web": {
       "output": "server",
-      "favicon": "./assets/images/favicon.png"
+      "favicon": "./assets/images/app-icon.png"
     },
     "plugins": [
       "expo-router",
       [
         "expo-location",
         {
-          "locationWhenInUsePermission": "Allow Darul Ilm to use your location to calculate prayer times and Qibla direction."
+          "locationWhenInUsePermission": "Allow Darul Ilm to use your location for prayer times, Qibla, address search, and work arrival reminders."
         }
       ],
+      "expo-notifications",
       [
         "expo-splash-screen",
         {

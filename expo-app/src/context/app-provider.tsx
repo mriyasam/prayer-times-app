@@ -1,5 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Location from 'expo-location';
+import * as Notifications from 'expo-notifications';
 import {
   createContext,
   PropsWithChildren,
@@ -7,16 +8,29 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from 'react';
+import { Vibration } from 'react-native';
 
 import { calculatePrayerTimes, dayKey, getNextPrayer } from '@/lib/prayer-times';
 import { AppSettings, PrayerName, PrayerStatus, PrayerTimeItem, WorkSession } from '@/types';
+
+Notifications.setNotificationHandler({
+  handleNotification: async () => ({
+    shouldPlaySound: true,
+    shouldSetBadge: false,
+    shouldShowBanner: true,
+    shouldShowList: true,
+  }),
+});
 
 const STORAGE_KEY = 'darul-ilm-state-v1';
 
 const defaultSettings: AppSettings = {
   madhab: 'Shafi',
+  calculationMethod: 'NorthAmerica',
+  jumuahTimes: [],
   adhanAlerts: true,
   workReminders: true,
   sound: true,
@@ -25,11 +39,14 @@ const defaultSettings: AppSettings = {
   workStartMinutes: 9 * 60,
   workEndMinutes: 17 * 60,
   remindBeforeMinutes: 10,
+  workRadiusMeters: 100,
+  workLocation: null,
 };
 
 type Coordinates = { latitude: number; longitude: number };
+type PrayerStatuses = Partial<Record<PrayerName, PrayerStatus>>;
 type StoredState = {
-  statuses: Record<string, Partial<Record<PrayerName, PrayerStatus>>>;
+  statuses: Record<string, PrayerStatuses>;
   workSessions: WorkSession[];
   settings: AppSettings;
 };
@@ -42,17 +59,28 @@ type AppContextValue = {
   locationError: string | null;
   prayerTimes: PrayerTimeItem[];
   nextPrayer?: PrayerTimeItem;
-  todayStatuses: Partial<Record<PrayerName, PrayerStatus>>;
   workSessions: WorkSession[];
   activeSession?: WorkSession;
   settings: AppSettings;
+  insideWorkRadius: boolean;
   requestLocation: () => Promise<void>;
-  setPrayerStatus: (prayer: PrayerName, status: PrayerStatus) => void;
+  getPrayerStatuses: (date: Date) => PrayerStatuses;
+  savePrayerStatuses: (date: Date, values: PrayerStatuses) => void;
   toggleWorkSession: () => void;
   updateSettings: (values: Partial<AppSettings>) => void;
 };
 
 const AppContext = createContext<AppContextValue | null>(null);
+
+function distanceMeters(from: Coordinates, to: Coordinates) {
+  const earthRadius = 6371000;
+  const toRadians = (value: number) => value * Math.PI / 180;
+  const latitudeDelta = toRadians(to.latitude - from.latitude);
+  const longitudeDelta = toRadians(to.longitude - from.longitude);
+  const a = Math.sin(latitudeDelta / 2) ** 2
+    + Math.cos(toRadians(from.latitude)) * Math.cos(toRadians(to.latitude)) * Math.sin(longitudeDelta / 2) ** 2;
+  return earthRadius * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
 
 export function AppProvider({ children }: PropsWithChildren) {
   const [hydrated, setHydrated] = useState(false);
@@ -63,6 +91,8 @@ export function AppProvider({ children }: PropsWithChildren) {
   const [statuses, setStatuses] = useState<StoredState['statuses']>({});
   const [workSessions, setWorkSessions] = useState<WorkSession[]>([]);
   const [settings, setSettings] = useState<AppSettings>(defaultSettings);
+  const [insideWorkRadius, setInsideWorkRadius] = useState(false);
+  const wasInsideWorkRadius = useRef(false);
 
   useEffect(() => {
     AsyncStorage.getItem(STORAGE_KEY)
@@ -119,6 +149,39 @@ export function AppProvider({ children }: PropsWithChildren) {
     }
   }, [loadLocation]);
 
+  useEffect(() => {
+    const workLocation = settings.workLocation;
+    if (!settings.workReminders || !workLocation || locationPermission !== Location.PermissionStatus.GRANTED) {
+      wasInsideWorkRadius.current = false;
+      return;
+    }
+
+    let subscription: Location.LocationSubscription | undefined;
+    Notifications.requestPermissionsAsync().catch(() => undefined);
+    Location.watchPositionAsync(
+      { accuracy: Location.Accuracy.High, distanceInterval: 20 },
+      async (position) => {
+        const current = { latitude: position.coords.latitude, longitude: position.coords.longitude };
+        const inside = distanceMeters(current, workLocation) <= settings.workRadiusMeters;
+        setInsideWorkRadius(inside);
+        if (inside && !wasInsideWorkRadius.current) {
+          if (settings.vibrate) Vibration.vibrate([0, 300, 150, 300]);
+          await Notifications.scheduleNotificationAsync({
+            content: {
+              title: 'You arrived at work',
+              body: `You are within ${settings.workRadiusMeters} m of ${workLocation.verifiedAddress}.`,
+              sound: settings.sound ? 'default' : undefined,
+            },
+            trigger: null,
+          }).catch(() => undefined);
+        }
+        wasInsideWorkRadius.current = inside;
+      },
+    ).then((value) => { subscription = value; }).catch(() => undefined);
+
+    return () => subscription?.remove();
+  }, [locationPermission, settings.sound, settings.vibrate, settings.workLocation, settings.workRadiusMeters, settings.workReminders]);
+
   const prayerTimes = useMemo(
     () => coordinates
       ? calculatePrayerTimes(coordinates.latitude, coordinates.longitude, settings)
@@ -133,9 +196,10 @@ export function AppProvider({ children }: PropsWithChildren) {
     [coordinates, prayerTimes, settings],
   );
 
-  const setPrayerStatus = useCallback((prayer: PrayerName, status: PrayerStatus) => {
-    const key = dayKey();
-    setStatuses((current) => ({ ...current, [key]: { ...current[key], [prayer]: status } }));
+  const getPrayerStatuses = useCallback((date: Date) => statuses[dayKey(date)] ?? {}, [statuses]);
+
+  const savePrayerStatuses = useCallback((date: Date, values: PrayerStatuses) => {
+    setStatuses((current) => ({ ...current, [dayKey(date)]: values }));
   }, []);
 
   const toggleWorkSession = useCallback(() => {
@@ -162,12 +226,13 @@ export function AppProvider({ children }: PropsWithChildren) {
     locationError,
     prayerTimes,
     nextPrayer,
-    todayStatuses: statuses[dayKey()] ?? {},
     workSessions,
     activeSession: workSessions.find((session) => !session.clockOut),
     settings,
+    insideWorkRadius,
     requestLocation,
-    setPrayerStatus,
+    getPrayerStatuses,
+    savePrayerStatuses,
     toggleWorkSession,
     updateSettings,
   }), [
@@ -178,11 +243,12 @@ export function AppProvider({ children }: PropsWithChildren) {
     locationError,
     prayerTimes,
     nextPrayer,
-    statuses,
     workSessions,
     settings,
+    insideWorkRadius,
     requestLocation,
-    setPrayerStatus,
+    getPrayerStatuses,
+    savePrayerStatuses,
     toggleWorkSession,
     updateSettings,
   ]);
