@@ -1,6 +1,6 @@
 import { useAudioPlayer } from 'expo-audio';
 import { useState } from 'react';
-import { Pressable, StyleSheet, Switch, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 
 import { Card, Screen, SectionLabel, SettingRow } from '@/components/primitives';
 import { useApp } from '@/context/app-provider';
@@ -91,7 +91,7 @@ export default function SettingsScreen() {
       )}
       <SectionLabel>PRAYER SETTINGS</SectionLabel>
       <Card style={styles.group}>
-        <SettingRow icon="☀" title="Asr method" trailing={<Pressable onPress={() => updateSettings({ madhab: settings.madhab === 'Shafi' ? 'Hanafi' : 'Shafi' })} style={styles.pill}><Text style={styles.pillText}>{settings.madhab}</Text></Pressable>} />
+        <SettingRow icon="☀" title="Asr method" trailing={<Pressable onPress={() => updateSettings({ madhab: settings.madhab === 'Shafi' ? 'Hanafi' : 'Shafi' })} style={styles.pill}><Text style={styles.pillText}>{settings.madhab === 'Shafi' ? "Shafi’e" : settings.madhab}</Text></Pressable>} />
         <Stepper value={reminderText(settings.prayerReminderMinutes)} label="Next prayer reminder" onChange={(delta) => updateSettings({ prayerReminderMinutes: Math.min(180, Math.max(0, settings.prayerReminderMinutes + delta * 15)) })} />
         <View style={styles.adhanSection}>
           <Text style={styles.soundTitle}>Adhan by prayer</Text>
@@ -105,7 +105,7 @@ export default function SettingsScreen() {
                   <Switch value={prayerSetting.enabled} onValueChange={(enabled) => updatePrayerAdhan(name, { enabled })} trackColor={toggleColor} />
                 </View>
                 {prayerSetting.enabled ? (
-                  <View style={styles.soundChoices}>
+                  <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.soundChoices}>
                     {adhanSounds.filter((sound) => name === 'Fajr'
                       ? sound.value !== 'NasserAlQatami'
                       : sound.value !== 'FajrAdhan').map((sound) => {
@@ -116,7 +116,7 @@ export default function SettingsScreen() {
                         </Pressable>
                       );
                     })}
-                  </View>
+                  </ScrollView>
                 ) : <Text style={styles.offText}>No adhan for this prayer</Text>}
                 {prayerSetting.enabled && (prayerSetting.sound === 'NasserAlQatami' || prayerSetting.sound === 'FajrAdhan') ? (
                   <View style={styles.audioActions}>
@@ -173,34 +173,34 @@ const styles = StyleSheet.create({
   locationName: { color: '#fff', fontSize: 13, fontWeight: '800', textAlign: 'right' },
   locationAddress: { color: '#C8D8CB', fontSize: 9, lineHeight: 12, marginTop: 2, textAlign: 'right' },
   group: { paddingVertical: 0, gap: 0 },
-  pill: { minWidth: 58, paddingHorizontal: 12, paddingVertical: 8, backgroundColor: colors.sagePale, borderRadius: 999, alignItems: 'center' },
+  pill: { minWidth: 54, paddingHorizontal: 10, paddingVertical: 6, backgroundColor: colors.sagePale, borderRadius: 999, alignItems: 'center' },
   pillText: { color: colors.sageDark, fontWeight: '700' },
-  stepper: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  stepButton: { width: 36, height: 36, borderRadius: 18, backgroundColor: colors.sagePale, alignItems: 'center', justifyContent: 'center' },
-  stepText: { color: colors.sageDark, fontSize: 18, fontWeight: '700' },
-  stepValue: { minWidth: 46, color: colors.ink, fontWeight: '700', textAlign: 'center', fontVariant: ['tabular-nums'] },
+  stepper: { flexDirection: 'row', alignItems: 'center', gap: 7 },
+  stepButton: { width: 30, height: 30, borderRadius: 15, backgroundColor: colors.sagePale, alignItems: 'center', justifyContent: 'center' },
+  stepText: { color: colors.sageDark, fontSize: 16, fontWeight: '700' },
+  stepValue: { minWidth: 42, color: colors.ink, fontSize: 12, fontWeight: '700', textAlign: 'center', fontVariant: ['tabular-nums'] },
   jumuahActions: { minHeight: 48, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
   linkButton: { paddingVertical: 9 },
   linkButtonText: { color: colors.sageDark, fontWeight: '800', fontSize: 13 },
   removeText: { color: colors.danger, fontWeight: '700', fontSize: 12 },
-  adhanSection: { paddingVertical: 14, gap: 10, borderBottomColor: colors.line, borderBottomWidth: StyleSheet.hairlineWidth },
-  soundTitle: { color: colors.ink, fontSize: 16, fontWeight: '700' },
-  prayerSoundRow: { gap: 8, paddingVertical: 12, borderTopColor: colors.line, borderTopWidth: StyleSheet.hairlineWidth },
+  adhanSection: { paddingVertical: 9, gap: 6, borderBottomColor: colors.line, borderBottomWidth: StyleSheet.hairlineWidth },
+  soundTitle: { color: colors.ink, fontSize: 15, fontWeight: '700' },
+  prayerSoundRow: { gap: 5, paddingVertical: 7, borderTopColor: colors.line, borderTopWidth: StyleSheet.hairlineWidth },
   prayerSoundHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  prayerSoundName: { color: colors.ink, fontSize: 15, fontWeight: '800' },
-  soundChoices: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  soundChoice: { borderColor: colors.line, borderWidth: 1, borderRadius: 999, paddingHorizontal: 11, paddingVertical: 8 },
+  prayerSoundName: { color: colors.ink, fontSize: 14, fontWeight: '800' },
+  soundChoices: { flexDirection: 'row', gap: 5, paddingRight: 4 },
+  soundChoice: { borderColor: colors.line, borderWidth: 1, borderRadius: 999, paddingHorizontal: 9, paddingVertical: 6 },
   soundSelected: { backgroundColor: colors.sage, borderColor: colors.sage },
-  soundChoiceText: { color: colors.secondary, fontSize: 11, fontWeight: '700' },
+  soundChoiceText: { color: colors.secondary, fontSize: 10, fontWeight: '700' },
   soundSelectedText: { color: '#fff' },
-  soundNote: { color: colors.secondary, fontSize: 11, lineHeight: 16 },
-  offText: { color: colors.secondary, fontSize: 12 },
-  previewButton: { alignSelf: 'flex-start', backgroundColor: colors.sagePale, borderRadius: 10, paddingHorizontal: 11, paddingVertical: 9 },
-  previewText: { color: colors.sageDark, fontSize: 12, fontWeight: '800' },
-  audioActions: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  stopButton: { alignSelf: 'center', paddingHorizontal: 9, paddingVertical: 8 },
-  stopText: { color: colors.danger, fontSize: 11, fontWeight: '700' },
-  soundBuildNote: { color: colors.secondary, fontSize: 10, lineHeight: 15 },
+  soundNote: { color: colors.secondary, fontSize: 10, lineHeight: 14 },
+  offText: { color: colors.secondary, fontSize: 11 },
+  previewButton: { alignSelf: 'flex-start', backgroundColor: colors.sagePale, borderRadius: 9, paddingHorizontal: 9, paddingVertical: 6 },
+  previewText: { color: colors.sageDark, fontSize: 11, fontWeight: '800' },
+  audioActions: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  stopButton: { alignSelf: 'center', paddingHorizontal: 7, paddingVertical: 6 },
+  stopText: { color: colors.danger, fontSize: 10, fontWeight: '700' },
+  soundBuildNote: { color: colors.secondary, fontSize: 9, lineHeight: 13 },
   accountCard: { flexDirection: 'row', alignItems: 'center' },
   accountCopy: { flex: 1 },
   accountTitle: { color: colors.ink, fontSize: 14, fontWeight: '800' },
