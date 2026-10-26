@@ -20,7 +20,9 @@ export default function TabLayout() {
         headerShown: false,
         tabBarActiveTintColor: colors.sageDark,
         tabBarInactiveTintColor: '#7C837D',
+        tabBarActiveBackgroundColor: '#DCE8DC',
         tabBarStyle: styles.tabBar,
+        tabBarItemStyle: styles.tabItem,
         tabBarLabelStyle: styles.label,
       }}>
       <Tabs.Screen name="index" options={{ title: 'Prayer', tabBarIcon: ({ color, focused }) => <TabIcon value="☀" color={color} focused={focused} /> }} />
@@ -36,8 +38,9 @@ export default function TabLayout() {
 const styles = StyleSheet.create({
   loading: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.canvas },
   tabBar: { height: 86, paddingTop: 7, paddingBottom: 19, backgroundColor: '#FCFBF8', borderTopColor: colors.line },
-  label: { fontSize: 10, fontWeight: '600' },
+  tabItem: { borderRadius: 15, marginHorizontal: 2, marginVertical: 1 },
+  label: { fontSize: 10, fontWeight: '800' },
   iconWrap: { width: 38, height: 30, borderRadius: 15, alignItems: 'center', justifyContent: 'center' },
-  iconWrapActive: { backgroundColor: colors.sagePale },
+  iconWrapActive: { backgroundColor: '#BDD0BD', borderColor: colors.sage, borderWidth: 1 },
   icon: { fontSize: 21, lineHeight: 24 },
 });

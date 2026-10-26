@@ -117,6 +117,8 @@ type AppContextValue = {
   getRecentMissedPrayerDays: (limit?: number) => MissedPrayerDay[];
   savePrayerStatuses: (date: Date, values: PrayerStatuses) => Promise<boolean>;
   toggleWorkSession: () => void;
+  updateWorkSession: (id: string, clockIn: string, clockOut: string) => void;
+  deleteWorkSession: (id: string) => void;
   addPurchaseItem: (name: string) => void;
   togglePurchaseItem: (id: string) => void;
   removePurchaseItem: (id: string) => void;
@@ -788,6 +790,14 @@ export function AppProvider({ children }: PropsWithChildren) {
     });
   }, [insideWorkRadius]);
 
+  const updateWorkSession = useCallback((id: string, clockIn: string, clockOut: string) => {
+    setWorkSessions((current) => current.map((session) => session.id === id ? { ...session, clockIn, clockOut } : session));
+  }, []);
+
+  const deleteWorkSession = useCallback((id: string) => {
+    setWorkSessions((current) => current.filter((session) => session.id !== id));
+  }, []);
+
   const addPurchaseItem = useCallback((name: string) => {
     const trimmed = name.trim();
     if (!trimmed) return;
@@ -992,6 +1002,8 @@ export function AppProvider({ children }: PropsWithChildren) {
     getRecentMissedPrayerDays,
     savePrayerStatuses,
     toggleWorkSession,
+    updateWorkSession,
+    deleteWorkSession,
     addPurchaseItem,
     togglePurchaseItem,
     removePurchaseItem,
@@ -1035,6 +1047,8 @@ export function AppProvider({ children }: PropsWithChildren) {
     getRecentMissedPrayerDays,
     savePrayerStatuses,
     toggleWorkSession,
+    updateWorkSession,
+    deleteWorkSession,
     addPurchaseItem,
     togglePurchaseItem,
     removePurchaseItem,

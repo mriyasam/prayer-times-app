@@ -1,12 +1,13 @@
 import * as Location from 'expo-location';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Linking, Pressable, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
+import { Alert, Linking, Modal, Pressable, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 
 import { Card, PrimaryButton, Screen, SectionLabel } from '@/components/primitives';
 import { WorkMap } from '../../components/work-map';
 import { useApp } from '@/context/app-provider';
 import { addressesMatch, assignedWorkPlaceForEmail, knownPlaces } from '@/lib/known-places';
 import { colors } from '@/theme';
+import { WorkSession } from '@/types';
 
 function clockText(minutes: number) {
   const hour = Math.floor(minutes / 60);
@@ -48,13 +49,33 @@ function verifiedAddress(place: Location.LocationGeocodedAddress, fallback: stri
     .join(', ') || fallback;
 }
 
+function editableTime(value: string) {
+  return new Date(value).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', hour12: true });
+}
+
+function dateWithEditedTime(original: string, input: string) {
+  const match = input.trim().match(/^(\d{1,2}):(\d{2})\s*(AM|PM)$/i);
+  if (!match) return null;
+  const hour = Number(match[1]);
+  const minute = Number(match[2]);
+  if (hour < 1 || hour > 12 || minute < 0 || minute > 59) return null;
+  const date = new Date(original);
+  const normalizedHour = (hour % 12) + (match[3].toUpperCase() === 'PM' ? 12 : 0);
+  date.setHours(normalizedHour, minute, 0, 0);
+  return date;
+}
+
 export default function WorkScreen() {
-  const { activeSession, authEmail, insideWorkRadius, requestLocation, settings, toggleWorkSession, updateSettings, workSessions } = useApp();
+  const { activeSession, authEmail, deleteWorkSession, insideWorkRadius, requestLocation, settings, toggleWorkSession, updateSettings, updateWorkSession, workSessions } = useApp();
   const assignedWorkPlace = assignedWorkPlaceForEmail(authEmail);
   const [searching, setSearching] = useState(false);
   const [addressMessage, setAddressMessage] = useState<string | null>(null);
   const [weekOpen, setWeekOpen] = useState(false);
   const [selectedWeek, setSelectedWeek] = useState(startOfWeek(new Date()));
+  const [editingSession, setEditingSession] = useState<WorkSession | null>(null);
+  const [editStart, setEditStart] = useState('');
+  const [editEnd, setEditEnd] = useState('');
+  const [editError, setEditError] = useState<string | null>(null);
   const initializedOfficeAddress = useRef<string | null>(null);
   const toggleColor = { false: '#CDD1CC', true: colors.teal };
 
@@ -72,6 +93,47 @@ export default function WorkScreen() {
     }).sort((a, b) => new Date(a.clockIn).getTime() - new Date(b.clockIn).getTime());
   }, [selectedWeek, workSessions]);
   const totalMinutes = weekSessions.reduce((total, session) => total + sessionMinutes(session.clockIn, session.clockOut), 0);
+
+  const openSessionEditor = (session: WorkSession) => {
+    if (!session.clockOut) return;
+    setEditingSession(session);
+    setEditStart(editableTime(session.clockIn));
+    setEditEnd(editableTime(session.clockOut));
+    setEditError(null);
+  };
+
+  const reviewSessionEdit = () => {
+    if (!editingSession?.clockOut) return;
+    const nextStart = dateWithEditedTime(editingSession.clockIn, editStart);
+    const nextEnd = dateWithEditedTime(editingSession.clockOut, editEnd);
+    if (!nextStart || !nextEnd) {
+      setEditError('Enter both times like 9:00 AM or 5:30 PM.');
+      return;
+    }
+    if (nextEnd <= nextStart) {
+      setEditError('End time must be later than start time.');
+      return;
+    }
+    Alert.alert(
+      'Confirm work history change',
+      `${editableTime(editingSession.clockIn)} – ${editableTime(editingSession.clockOut)}\nwill change to\n${editableTime(nextStart.toISOString())} – ${editableTime(nextEnd.toISOString())}`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Save changes', onPress: () => { updateWorkSession(editingSession.id, nextStart.toISOString(), nextEnd.toISOString()); setEditingSession(null); } },
+      ],
+    );
+  };
+
+  const confirmDeleteSession = (session: WorkSession) => {
+    Alert.alert(
+      'Delete work entry?',
+      `${new Date(session.clockIn).toLocaleDateString([], { weekday: 'long', month: 'short', day: 'numeric' })}\n${editableTime(session.clockIn)} – ${session.clockOut ? editableTime(session.clockOut) : 'Now'}\n\nThis cannot be undone.`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Delete', style: 'destructive', onPress: () => deleteWorkSession(session.id) },
+      ],
+    );
+  };
 
   const findAddress = useCallback(async (requestedAddress = assignedWorkPlace.address) => {
     const searchAddress = requestedAddress.trim();
@@ -177,13 +239,29 @@ export default function WorkScreen() {
         <Card><Text style={styles.empty}>No work hours saved for this week.</Text></Card>
       ) : weekSessions.map((session) => (
         <Card key={session.id} style={styles.session}>
-          <View>
+          <View style={styles.sessionCopy}>
             <Text style={styles.day}>{new Date(session.clockIn).toLocaleDateString([], { weekday: 'long', month: 'short', day: 'numeric' })}</Text>
             <Text style={styles.range}>{new Date(session.clockIn).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', hour12: true })} – {session.clockOut ? new Date(session.clockOut).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', hour12: true }) : 'Now'}</Text>
           </View>
-          <Text style={styles.duration}>{durationText(sessionMinutes(session.clockIn, session.clockOut))}</Text>
+          <View style={styles.sessionRight}>
+            <Text style={styles.duration}>{durationText(sessionMinutes(session.clockIn, session.clockOut))}</Text>
+            {session.clockOut ? <View style={styles.historyActions}><Pressable onPress={() => openSessionEditor(session)} style={styles.historyButton}><Text style={styles.historyButtonText}>Edit</Text></Pressable><Pressable onPress={() => confirmDeleteSession(session)} style={styles.historyButton}><Text style={styles.deleteText}>Delete</Text></Pressable></View> : null}
+          </View>
         </Card>
       ))}
+      <Modal transparent visible={Boolean(editingSession)} animationType="fade" onRequestClose={() => setEditingSession(null)}>
+        <Pressable style={styles.backdrop} onPress={() => setEditingSession(null)}><Pressable style={styles.editor} onPress={() => undefined}>
+          <Text style={styles.editorTitle}>Edit work entry</Text>
+          <Text style={styles.editorDate}>{editingSession ? new Date(editingSession.clockIn).toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' }) : ''}</Text>
+          <Text style={styles.fieldLabel}>START TIME</Text>
+          <TextInput value={editStart} onChangeText={setEditStart} placeholder="9:00 AM" autoCapitalize="characters" style={styles.input} />
+          <Text style={styles.fieldLabel}>END TIME</Text>
+          <TextInput value={editEnd} onChangeText={setEditEnd} placeholder="5:00 PM" autoCapitalize="characters" style={styles.input} />
+          {editError ? <Text style={styles.editError}>{editError}</Text> : null}
+          <PrimaryButton label="Review changes" onPress={reviewSessionEdit} />
+          <Pressable onPress={() => setEditingSession(null)} style={styles.cancelEdit}><Text style={styles.cancelEditText}>Cancel</Text></Pressable>
+        </Pressable></Pressable>
+      </Modal>
     </Screen>
   );
 }
@@ -233,7 +311,21 @@ const styles = StyleSheet.create({
   sunSat: { color: '#D8E5D8', fontSize: 12 },
   empty: { color: colors.secondary, textAlign: 'center' },
   session: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  sessionCopy: { flex: 1, paddingRight: 10 },
+  sessionRight: { alignItems: 'flex-end', gap: 7 },
   day: { color: colors.ink, fontSize: 16, fontWeight: '700' },
   range: { color: colors.secondary, fontSize: 13, marginTop: 4 },
   duration: { color: colors.sageDark, fontSize: 16, fontWeight: '700', fontVariant: ['tabular-nums'] },
+  historyActions: { flexDirection: 'row', alignItems: 'center', gap: 5 },
+  historyButton: { borderRadius: 999, backgroundColor: colors.sagePale, paddingHorizontal: 9, paddingVertical: 6 },
+  historyButtonText: { color: colors.sageDark, fontSize: 10, fontWeight: '800' },
+  deleteText: { color: colors.danger, fontSize: 10, fontWeight: '800' },
+  backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.36)', justifyContent: 'center', padding: 24 },
+  editor: { backgroundColor: colors.card, borderRadius: 22, padding: 20, gap: 10 },
+  editorTitle: { color: colors.ink, fontFamily: 'Georgia', fontSize: 24 },
+  editorDate: { color: colors.secondary, fontSize: 13, marginBottom: 2 },
+  fieldLabel: { color: colors.secondary, fontSize: 10, fontWeight: '900', letterSpacing: 0.8, marginTop: 3 },
+  editError: { color: colors.danger, fontSize: 12, lineHeight: 17 },
+  cancelEdit: { alignSelf: 'center', paddingHorizontal: 12, paddingVertical: 6 },
+  cancelEditText: { color: colors.secondary, fontSize: 12, fontWeight: '800' },
 });

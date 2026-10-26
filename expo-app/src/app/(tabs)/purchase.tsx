@@ -145,14 +145,14 @@ export default function PurchaseScreen() {
               <View style={[styles.itemWrap, item.completed && styles.completedCard, index < sortedItems.length - 1 && styles.itemDivider]}>
                 <View style={styles.compactRow}>
                   <Pressable onPress={() => togglePurchaseItem(item.id)} style={[styles.check, item.completed && styles.checked]}><Text style={styles.checkText}>{item.completed ? '✓' : ''}</Text></Pressable>
-                  <Pressable onPress={() => item.bestPrice && item.bestStore ? setExpanded(isExpanded ? null : item.id) : editPrice(item)} style={styles.copy}>
+                  <Pressable onPress={() => item.bestStore ? setExpanded(isExpanded ? null : item.id) : editPrice(item)} style={styles.copy}>
                     <View style={styles.nameRow}>
                       <Text numberOfLines={1} style={[styles.name, item.completed && styles.strike]}>{item.name}</Text>
                       {item.halalOnly ? <Text style={styles.halal}>HALAL</Text> : null}
                     </View>
-                    {item.bestPrice && item.bestStore ? (
+                    {item.bestStore ? (
                       <View style={styles.savedOfferRow}>
-                        <Text numberOfLines={1} style={styles.savedOffer}>{item.bestStore}  •  {displayPrice(item.bestPrice)}</Text>
+                        <Text numberOfLines={1} style={styles.savedOffer}>{item.bestStore}  •  {item.bestPrice ? displayPrice(item.bestPrice) : 'Add price'}</Text>
                         {betterPrice ? <Pressable hitSlop={8} onPress={() => setPriceTip(priceTip === item.id ? null : item.id)} style={styles.betterButton}><Text style={styles.betterIcon}>↓</Text></Pressable> : null}
                       </View>
                     ) : <Text style={styles.addOfferHint}>Select store and enter price</Text>}
