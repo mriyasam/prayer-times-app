@@ -114,7 +114,7 @@ export default function PrayerScreen() {
                     <View style={styles.masjidText}>
                       <Text style={styles.masjidName}>{masjid.name}</Text>
                       <Text style={styles.masjidMeta}>{formatDistance(masjid.distanceMeters)} • {masjid.address}</Text>
-                      {masjid.timetableSource ? <Text style={styles.liveLabel}>Published timetable available</Text> : null}
+                      {masjid.timetableSource ? <Text style={styles.liveLabel}>Published timetable{masjid.publishedAsrMethod === 'Hanafi' ? ' • Shafi Asr override' : ''}</Text> : null}
                     </View>
                     <Text style={[styles.check, selected && styles.checkSelected]}>{selected ? '✓' : '○'}</Text>
                   </Pressable>
@@ -163,7 +163,7 @@ function sourceNote(
   if (source === 'ISNA' || !masjid) return 'Calculated at your current location using ISNA.';
   if (status === 'loading') return `Loading ${masjid.name}’s published timetable; showing ISNA for now.`;
   if (status === 'fallback') return `${masjid.name}’s live timetable is unavailable; showing ISNA at the masjid location.`;
-  if (status === 'live' && masjid.timetableSource === 'JRJ') return 'Using JRJ’s published times, except Asr is calculated with ISNA + your Shafi setting.';
+  if (status === 'live' && masjid.publishedAsrMethod === 'Hanafi') return `Using ${masjid.name}’s published times, except Asr is calculated with ISNA + your Shafi setting.`;
   if (status === 'live') return `Using ${masjid.name}’s published timetable.`;
   return `Calculated at ${masjid.name} using ISNA.`;
 }

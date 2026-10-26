@@ -11,12 +11,13 @@ import {
   useRef,
   useState,
 } from 'react';
-import { Vibration } from 'react-native';
+import { Platform, Vibration } from 'react-native';
 
 import { calculatePrayerTimes, dayKey, getNextPrayer } from '@/lib/prayer-times';
 import { knownPlaces, needsHalalOnly } from '@/lib/known-places';
 import { applyPublishedTimetable, fetchMasjidTimetable, PublishedTimetable } from '@/lib/masjid-timetables';
-import { AppSettings, PrayerName, PrayerStatus, PrayerTimeItem, PurchaseItem, WorkSession } from '@/types';
+import { isSupabaseConfigured, supabase } from '@/lib/supabase';
+import { AppSettings, PrayerName, PrayerStatus, PrayerTimeItem, PurchaseItem, TrackablePrayer, WorkSession } from '@/types';
 
 Notifications.setNotificationHandler({
   handleNotification: async () => ({
@@ -55,10 +56,24 @@ const defaultSettings: AppSettings = {
 
 type Coordinates = { latitude: number; longitude: number };
 type PrayerStatuses = Partial<Record<PrayerName, PrayerStatus>>;
+type MissedPrayerDay = { date: Date; prayers: TrackablePrayer[] };
+type PurchaseHousehold = { id: string; code: string };
+type PurchaseSyncStatus = 'local' | 'connecting' | 'syncing' | 'synced' | 'error';
+type AppAuthStatus = 'checking' | 'signed-out' | 'signed-in';
+type PurchaseItemRow = {
+  id: string;
+  name: string;
+  halal_only: boolean;
+  completed: boolean;
+  best_price: string | null;
+  best_store: string | null;
+  price_checked_at: string | null;
+};
 type StoredState = {
   statuses: Record<string, PrayerStatuses>;
   workSessions: WorkSession[];
   purchaseItems: PurchaseItem[];
+  purchaseHousehold: PurchaseHousehold | null;
   settings: AppSettings;
 };
 
@@ -74,17 +89,30 @@ type AppContextValue = {
   masjidTimesStatus: 'calculated' | 'loading' | 'live' | 'fallback';
   workSessions: WorkSession[];
   purchaseItems: PurchaseItem[];
+  purchaseHousehold: PurchaseHousehold | null;
+  purchaseSyncStatus: PurchaseSyncStatus;
+  purchaseSyncError: string | null;
+  authStatus: AppAuthStatus;
+  authEmail: string | null;
+  authError: string | null;
   activeSession?: WorkSession;
   settings: AppSettings;
   insideWorkRadius: boolean;
   requestLocation: () => Promise<void>;
   getPrayerStatuses: (date: Date) => PrayerStatuses;
-  savePrayerStatuses: (date: Date, values: PrayerStatuses) => void;
+  getRecentMissedPrayerDays: (limit?: number) => MissedPrayerDay[];
+  savePrayerStatuses: (date: Date, values: PrayerStatuses) => Promise<boolean>;
   toggleWorkSession: () => void;
   addPurchaseItem: (name: string) => void;
   togglePurchaseItem: (id: string) => void;
   removePurchaseItem: (id: string) => void;
   savePurchasePrice: (id: string, price: string, store: string) => void;
+  createPurchaseHousehold: () => Promise<string | null>;
+  joinPurchaseHousehold: (code: string) => Promise<boolean>;
+  signIn: (email: string, password: string) => Promise<boolean>;
+  createAccount: (email: string, password: string) => Promise<boolean>;
+  signInWithGoogle: () => Promise<boolean>;
+  signOut: () => Promise<void>;
   updateSettings: (values: Partial<AppSettings>) => void;
 };
 
@@ -100,6 +128,48 @@ function distanceMeters(from: Coordinates, to: Coordinates) {
   return earthRadius * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
 
+function rowToPurchaseItem(row: PurchaseItemRow): PurchaseItem {
+  return {
+    id: row.id,
+    name: row.name,
+    halalOnly: row.halal_only,
+    completed: row.completed,
+    bestPrice: row.best_price ?? undefined,
+    bestStore: row.best_store ?? undefined,
+    priceCheckedAt: row.price_checked_at ?? undefined,
+  };
+}
+
+function normalizeStoredPrayerStatuses(value: Record<string, PrayerStatuses>) {
+  return Object.fromEntries(Object.entries(value).map(([date, prayerValues]) => [
+    date,
+    Object.fromEntries(Object.entries(prayerValues).map(([prayer, status]) => [
+      prayer,
+      (status as string) === 'Done' ? 'On time' : status,
+    ])),
+  ])) as Record<string, PrayerStatuses>;
+}
+
+function dateFromDayKey(key: string) {
+  const [year, month, date] = key.split('-').map(Number);
+  return new Date(year, month - 1, date);
+}
+
+function databaseDayKey(date: Date) {
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+}
+
+function isAllowedLoginEmail(email: string | null | undefined) {
+  return /^[^@\s]+@mriyas\.com$/i.test(email?.trim() ?? '');
+}
+
+function authErrorMessage(message: string) {
+  if (/not authorized|smtp/i.test(message)) {
+    return 'Supabase cannot send the confirmation email yet. Connect mriyas.com email delivery in Settings, or use Google sign-in in the hosted app.';
+  }
+  return message;
+}
+
 export function AppProvider({ children }: PropsWithChildren) {
   const [hydrated, setHydrated] = useState(false);
   const [locationPermission, setLocationPermission] = useState<Location.PermissionStatus | 'unknown'>('unknown');
@@ -109,6 +179,12 @@ export function AppProvider({ children }: PropsWithChildren) {
   const [statuses, setStatuses] = useState<StoredState['statuses']>({});
   const [workSessions, setWorkSessions] = useState<WorkSession[]>([]);
   const [purchaseItems, setPurchaseItems] = useState<PurchaseItem[]>([]);
+  const [purchaseHousehold, setPurchaseHousehold] = useState<PurchaseHousehold | null>(null);
+  const [purchaseSyncStatus, setPurchaseSyncStatus] = useState<PurchaseSyncStatus>('local');
+  const [purchaseSyncError, setPurchaseSyncError] = useState<string | null>(null);
+  const [authStatus, setAuthStatus] = useState<AppAuthStatus>(isSupabaseConfigured ? 'checking' : 'signed-out');
+  const [authEmail, setAuthEmail] = useState<string | null>(null);
+  const [authError, setAuthError] = useState<string | null>(isSupabaseConfigured ? null : 'Cloud sign-in is not configured in this build.');
   const [settings, setSettings] = useState<AppSettings>(defaultSettings);
   const [publishedTimetable, setPublishedTimetable] = useState<PublishedTimetable | null>(null);
   const [masjidTimesStatus, setMasjidTimesStatus] = useState<AppContextValue['masjidTimesStatus']>('calculated');
@@ -121,9 +197,10 @@ export function AppProvider({ children }: PropsWithChildren) {
       .then((value) => {
         if (!value) return;
         const parsed = JSON.parse(value) as Partial<StoredState>;
-        setStatuses(parsed.statuses ?? {});
+        setStatuses(normalizeStoredPrayerStatuses(parsed.statuses ?? {}));
         setWorkSessions(parsed.workSessions ?? []);
         setPurchaseItems(parsed.purchaseItems ?? []);
+        setPurchaseHousehold(parsed.purchaseHousehold ?? null);
         setSettings({
           ...defaultSettings,
           ...parsed.settings,
@@ -136,10 +213,219 @@ export function AppProvider({ children }: PropsWithChildren) {
 
   useEffect(() => {
     if (!hydrated) return;
-    AsyncStorage.setItem(STORAGE_KEY, JSON.stringify({ statuses, workSessions, purchaseItems, settings })).catch(() => {
+    AsyncStorage.setItem(STORAGE_KEY, JSON.stringify({ statuses, workSessions, purchaseItems, purchaseHousehold, settings })).catch(() => {
       // Keep the current session usable if persistence temporarily fails.
     });
-  }, [hydrated, purchaseItems, settings, statuses, workSessions]);
+  }, [hydrated, purchaseHousehold, purchaseItems, settings, statuses, workSessions]);
+
+  useEffect(() => {
+    if (!isSupabaseConfigured) return;
+    let active = true;
+    supabase.auth.getSession().then(async ({ data, error }) => {
+      if (!active) return;
+      if (error) {
+        setAuthStatus('signed-out');
+        setAuthError(error.message);
+        return;
+      }
+      const email = data.session?.user.email ?? null;
+      if (data.session && !isAllowedLoginEmail(email)) {
+        await supabase.auth.signOut();
+        if (!active) return;
+        setAuthStatus('signed-out');
+        setAuthEmail(null);
+        return;
+      }
+      setAuthEmail(email);
+      setAuthStatus(data.session ? 'signed-in' : 'signed-out');
+    }).catch((error: unknown) => {
+      if (!active) return;
+      setAuthStatus('signed-out');
+      setAuthError(error instanceof Error ? error.message : 'Sign-in could not be checked.');
+    });
+    const { data: authListener } = supabase.auth.onAuthStateChange((_event, session) => {
+      if (!active) return;
+      const email = session?.user.email ?? null;
+      if (session && isAllowedLoginEmail(email)) {
+        setAuthEmail(email);
+        setAuthError(null);
+        setAuthStatus('signed-in');
+      } else if (!session) {
+        setAuthEmail(null);
+        setAuthStatus('signed-out');
+      }
+    });
+    return () => {
+      active = false;
+      authListener.subscription.unsubscribe();
+    };
+  }, []);
+
+  const ensureSupabaseSession = useCallback(async () => {
+    if (!isSupabaseConfigured) throw new Error('Cloud sync is not configured.');
+    const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
+    if (sessionError) throw sessionError;
+    if (!sessionData.session || !isAllowedLoginEmail(sessionData.session.user.email)) {
+      throw new Error('Sign in with a verified @mriyas.com email first.');
+    }
+    return sessionData.session;
+  }, []);
+
+  const validateCredentials = useCallback((email: string, password: string) => {
+    const normalizedEmail = email.trim().toLowerCase();
+    setAuthError(null);
+    if (!isAllowedLoginEmail(normalizedEmail)) {
+      setAuthError('Use an email address ending in @mriyas.com.');
+      return null;
+    }
+    if (password.length < 8) {
+      setAuthError('Use a password with at least 8 characters.');
+      return null;
+    }
+    return normalizedEmail;
+  }, []);
+
+  const signIn = useCallback(async (email: string, password: string) => {
+    const normalizedEmail = validateCredentials(email, password);
+    if (!normalizedEmail) return false;
+    if (!isSupabaseConfigured) {
+      setAuthError('Cloud sign-in is not configured in this build.');
+      return false;
+    }
+    const { data, error } = await supabase.auth.signInWithPassword({ email: normalizedEmail, password });
+    if (error) {
+      setAuthError(authErrorMessage(error.message));
+      return false;
+    }
+    if (!data.session || !isAllowedLoginEmail(data.user.email)) {
+      setAuthError('Sign-in could not be verified.');
+      return false;
+    }
+    setAuthEmail(data.user.email ?? normalizedEmail);
+    setAuthStatus('signed-in');
+    return true;
+  }, [validateCredentials]);
+
+  const createAccount = useCallback(async (email: string, password: string) => {
+    const normalizedEmail = validateCredentials(email, password);
+    if (!normalizedEmail) return false;
+    if (!isSupabaseConfigured) {
+      setAuthError('Cloud sign-in is not configured in this build.');
+      return false;
+    }
+    const { data, error } = await supabase.auth.signUp({ email: normalizedEmail, password });
+    if (error) {
+      setAuthError(authErrorMessage(error.message));
+      return false;
+    }
+    if (data.session && isAllowedLoginEmail(data.user?.email)) {
+      setAuthEmail(data.user?.email ?? normalizedEmail);
+      setAuthStatus('signed-in');
+    }
+    return true;
+  }, [validateCredentials]);
+
+  const signInWithGoogle = useCallback(async () => {
+    setAuthError(null);
+    if (Platform.OS !== 'web') {
+      setAuthError('Google sign-in is available in the hosted app or an installed iPhone build. Use email and password while testing in Expo Go.');
+      return false;
+    }
+    if (!isSupabaseConfigured) {
+      setAuthError('Cloud sign-in is not configured in this build.');
+      return false;
+    }
+    const redirectTo = window.location.origin;
+    const { error } = await supabase.auth.signInWithOAuth({
+      provider: 'google',
+      options: {
+        redirectTo,
+        queryParams: { hd: 'mriyas.com', prompt: 'select_account' },
+      },
+    });
+    if (error) {
+      setAuthError(error.message);
+      return false;
+    }
+    return true;
+  }, []);
+
+  const signOut = useCallback(async () => {
+    await supabase.auth.signOut();
+    setPurchaseHousehold(null);
+    setPurchaseItems([]);
+    setStatuses({});
+    setPurchaseSyncStatus('local');
+    setPurchaseSyncError(null);
+    setAuthEmail(null);
+    setAuthError(null);
+    setAuthStatus('signed-out');
+  }, []);
+
+  const loadRemotePurchaseItems = useCallback(async (householdId: string) => {
+    const { data, error } = await supabase
+      .from('purchase_items')
+      .select('id,name,halal_only,completed,best_price,best_store,price_checked_at')
+      .eq('household_id', householdId)
+      .order('created_at', { ascending: false });
+    if (error) throw error;
+    setPurchaseItems((data as PurchaseItemRow[]).map(rowToPurchaseItem));
+  }, []);
+
+  const loadRemotePrayerStatuses = useCallback(async (householdId: string) => {
+    const { data, error } = await supabase
+      .from('prayer_tracking')
+      .select('prayer_date,statuses')
+      .eq('household_id', householdId)
+      .order('prayer_date', { ascending: false });
+    if (error) throw error;
+    const remoteStatuses = Object.fromEntries((data as { prayer_date: string; statuses: PrayerStatuses }[]).map((row) => [
+      dayKey(dateFromDayKey(row.prayer_date)),
+      row.statuses,
+    ]));
+    setStatuses(normalizeStoredPrayerStatuses(remoteStatuses));
+  }, []);
+
+  useEffect(() => {
+    if (!hydrated || !purchaseHousehold) return;
+    let active = true;
+    let channel: ReturnType<typeof supabase.channel> | undefined;
+    Promise.resolve().then(async () => {
+      if (active) {
+        setPurchaseSyncStatus('connecting');
+        setPurchaseSyncError(null);
+      }
+      await ensureSupabaseSession();
+      await Promise.all([
+        loadRemotePurchaseItems(purchaseHousehold.id),
+        loadRemotePrayerStatuses(purchaseHousehold.id),
+      ]);
+      if (!active) return;
+      channel = supabase
+        .channel(`purchase-items-${purchaseHousehold.id}`)
+        .on(
+          'postgres_changes',
+          { event: '*', schema: 'public', table: 'purchase_items', filter: `household_id=eq.${purchaseHousehold.id}` },
+          () => { void loadRemotePurchaseItems(purchaseHousehold.id); },
+        )
+        .on(
+          'postgres_changes',
+          { event: '*', schema: 'public', table: 'prayer_tracking', filter: `household_id=eq.${purchaseHousehold.id}` },
+          () => { void loadRemotePrayerStatuses(purchaseHousehold.id); },
+        )
+        .subscribe((status) => {
+          if (active && status === 'SUBSCRIBED') setPurchaseSyncStatus('synced');
+        });
+    }).catch((error: unknown) => {
+      if (!active) return;
+      setPurchaseSyncStatus('error');
+      setPurchaseSyncError(error instanceof Error ? error.message : 'Cloud sync is temporarily unavailable.');
+    });
+    return () => {
+      active = false;
+      if (channel) void supabase.removeChannel(channel);
+    };
+  }, [ensureSupabaseSession, hydrated, loadRemotePrayerStatuses, loadRemotePurchaseItems, purchaseHousehold]);
 
   const resolveLocationLabel = useCallback(async (current: Coordinates) => {
     if (!knownPlaceCoordinates.current) {
@@ -272,9 +558,9 @@ export function AppProvider({ children }: PropsWithChildren) {
     () => applyPublishedTimetable(
       calculatedPrayerTimes,
       publishedTimetable,
-      settings.prayerSource === 'NearestMasjid' ? settings.selectedMasjid?.timetableSource : undefined,
+      settings.prayerSource === 'NearestMasjid' ? settings.selectedMasjid : undefined,
     ),
-    [calculatedPrayerTimes, publishedTimetable, settings.prayerSource, settings.selectedMasjid?.timetableSource],
+    [calculatedPrayerTimes, publishedTimetable, settings.prayerSource, settings.selectedMasjid],
   );
 
   const effectiveMasjidTimesStatus = settings.prayerSource === 'NearestMasjid' && settings.selectedMasjid?.timetableSource
@@ -290,9 +576,35 @@ export function AppProvider({ children }: PropsWithChildren) {
 
   const getPrayerStatuses = useCallback((date: Date) => statuses[dayKey(date)] ?? {}, [statuses]);
 
-  const savePrayerStatuses = useCallback((date: Date, values: PrayerStatuses) => {
+  const getRecentMissedPrayerDays = useCallback((limit = 5) => Object.entries(statuses)
+    .map(([date, prayerValues]) => ({
+      date: dateFromDayKey(date),
+      prayers: Object.entries(prayerValues)
+        .filter(([, status]) => status === 'Missed')
+        .map(([prayer]) => prayer as TrackablePrayer),
+    }))
+    .filter((entry) => entry.prayers.length > 0)
+    .sort((left, right) => right.date.getTime() - left.date.getTime())
+    .slice(0, limit), [statuses]);
+
+  const savePrayerStatuses = useCallback(async (date: Date, values: PrayerStatuses) => {
     setStatuses((current) => ({ ...current, [dayKey(date)]: values }));
-  }, []);
+    if (!purchaseHousehold) return true;
+    setPurchaseSyncStatus('syncing');
+    setPurchaseSyncError(null);
+    const { error } = await supabase.from('prayer_tracking').upsert({
+      household_id: purchaseHousehold.id,
+      prayer_date: databaseDayKey(date),
+      statuses: values,
+    }, { onConflict: 'household_id,prayer_date' });
+    if (error) {
+      setPurchaseSyncStatus('error');
+      setPurchaseSyncError(error.message);
+      return false;
+    }
+    setPurchaseSyncStatus('synced');
+    return true;
+  }, [purchaseHousehold]);
 
   const toggleWorkSession = useCallback(() => {
     setWorkSessions((current) => {
@@ -309,30 +621,169 @@ export function AppProvider({ children }: PropsWithChildren) {
   const addPurchaseItem = useCallback((name: string) => {
     const trimmed = name.trim();
     if (!trimmed) return;
+    if (purchaseHousehold) {
+      void Promise.resolve().then(async () => {
+        setPurchaseSyncStatus('syncing');
+        setPurchaseSyncError(null);
+        const { error } = await supabase.from('purchase_items').insert({
+          household_id: purchaseHousehold.id,
+          name: trimmed,
+          halal_only: needsHalalOnly(trimmed),
+        });
+        if (error) throw error;
+        await loadRemotePurchaseItems(purchaseHousehold.id);
+        setPurchaseSyncStatus('synced');
+      }).catch((error: unknown) => {
+        setPurchaseSyncStatus('error');
+        setPurchaseSyncError(error instanceof Error ? error.message : 'The item could not be synced.');
+      });
+      return;
+    }
     setPurchaseItems((current) => [{
       id: `${Date.now()}`,
       name: trimmed,
       halalOnly: needsHalalOnly(trimmed),
       completed: false,
     }, ...current]);
-  }, []);
+  }, [loadRemotePurchaseItems, purchaseHousehold]);
 
   const togglePurchaseItem = useCallback((id: string) => {
+    if (purchaseHousehold) {
+      const item = purchaseItems.find((candidate) => candidate.id === id);
+      if (!item) return;
+      void Promise.resolve().then(async () => {
+        setPurchaseSyncStatus('syncing');
+        setPurchaseSyncError(null);
+        const { error } = await supabase.from('purchase_items').update({ completed: !item.completed }).eq('id', id);
+        if (error) throw error;
+        await loadRemotePurchaseItems(purchaseHousehold.id);
+        setPurchaseSyncStatus('synced');
+      }).catch((error: unknown) => {
+        setPurchaseSyncStatus('error');
+        setPurchaseSyncError(error instanceof Error ? error.message : 'The item could not be updated.');
+      });
+      return;
+    }
     setPurchaseItems((current) => current.map((item) => item.id === id ? { ...item, completed: !item.completed } : item));
-  }, []);
+  }, [loadRemotePurchaseItems, purchaseHousehold, purchaseItems]);
 
   const removePurchaseItem = useCallback((id: string) => {
+    if (purchaseHousehold) {
+      void Promise.resolve().then(async () => {
+        setPurchaseSyncStatus('syncing');
+        setPurchaseSyncError(null);
+        const { error } = await supabase.from('purchase_items').delete().eq('id', id);
+        if (error) throw error;
+        await loadRemotePurchaseItems(purchaseHousehold.id);
+        setPurchaseSyncStatus('synced');
+      }).catch((error: unknown) => {
+        setPurchaseSyncStatus('error');
+        setPurchaseSyncError(error instanceof Error ? error.message : 'The item could not be removed.');
+      });
+      return;
+    }
     setPurchaseItems((current) => current.filter((item) => item.id !== id));
-  }, []);
+  }, [loadRemotePurchaseItems, purchaseHousehold]);
 
   const savePurchasePrice = useCallback((id: string, price: string, store: string) => {
+    if (purchaseHousehold) {
+      void Promise.resolve().then(async () => {
+        setPurchaseSyncStatus('syncing');
+        setPurchaseSyncError(null);
+        const trimmedPrice = price.trim();
+        const trimmedStore = store.trim();
+        const { error } = await supabase.from('purchase_items').update({
+          best_price: trimmedPrice || null,
+          best_store: trimmedStore || null,
+          price_checked_at: trimmedPrice && trimmedStore ? new Date().toISOString() : null,
+        }).eq('id', id);
+        if (error) throw error;
+        await loadRemotePurchaseItems(purchaseHousehold.id);
+        setPurchaseSyncStatus('synced');
+      }).catch((error: unknown) => {
+        setPurchaseSyncStatus('error');
+        setPurchaseSyncError(error instanceof Error ? error.message : 'The price could not be synced.');
+      });
+      return;
+    }
     setPurchaseItems((current) => current.map((item) => item.id === id ? {
       ...item,
       bestPrice: price.trim() || undefined,
       bestStore: store.trim() || undefined,
       priceCheckedAt: new Date().toISOString(),
     } : item));
-  }, []);
+  }, [loadRemotePurchaseItems, purchaseHousehold]);
+
+  const createPurchaseHousehold = useCallback(async () => {
+    setPurchaseSyncStatus('connecting');
+    setPurchaseSyncError(null);
+    try {
+      await ensureSupabaseSession();
+      const { data, error } = await supabase.rpc('create_purchase_household');
+      if (error) throw error;
+      const result = (data as { household_id: string; family_code: string }[] | null)?.[0];
+      if (!result) throw new Error('The family list could not be created.');
+      if (purchaseItems.length) {
+        const { error: migrationError } = await supabase.from('purchase_items').insert(purchaseItems.map((item) => ({
+          household_id: result.household_id,
+          name: item.name,
+          halal_only: item.halalOnly,
+          completed: item.completed,
+          best_price: item.bestPrice ?? null,
+          best_store: item.bestStore ?? null,
+          price_checked_at: item.priceCheckedAt ?? null,
+        })));
+        if (migrationError) throw migrationError;
+      }
+      const trackedDays = Object.entries(statuses);
+      if (trackedDays.length) {
+        const { error: trackingMigrationError } = await supabase.from('prayer_tracking').upsert(trackedDays.map(([date, prayerStatuses]) => ({
+          household_id: result.household_id,
+          prayer_date: databaseDayKey(dateFromDayKey(date)),
+          statuses: prayerStatuses,
+        })), { onConflict: 'household_id,prayer_date' });
+        if (trackingMigrationError) throw trackingMigrationError;
+      }
+      const household = { id: result.household_id, code: result.family_code };
+      setPurchaseHousehold(household);
+      await Promise.all([
+        loadRemotePurchaseItems(household.id),
+        loadRemotePrayerStatuses(household.id),
+      ]);
+      setPurchaseSyncStatus('synced');
+      return household.code;
+    } catch (error) {
+      setPurchaseSyncStatus('error');
+      setPurchaseSyncError(error instanceof Error ? error.message : 'The shared family list could not be created.');
+      return null;
+    }
+  }, [ensureSupabaseSession, loadRemotePrayerStatuses, loadRemotePurchaseItems, purchaseItems, statuses]);
+
+  const joinPurchaseHousehold = useCallback(async (code: string) => {
+    const normalizedCode = code.toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (!normalizedCode) return false;
+    setPurchaseSyncStatus('connecting');
+    setPurchaseSyncError(null);
+    try {
+      await ensureSupabaseSession();
+      const { data, error } = await supabase.rpc('join_purchase_household', { input_family_code: normalizedCode });
+      if (error) throw error;
+      const result = (data as { household_id: string; family_code: string }[] | null)?.[0];
+      if (!result) throw new Error('That family code was not found.');
+      const household = { id: result.household_id, code: result.family_code };
+      setPurchaseHousehold(household);
+      await Promise.all([
+        loadRemotePurchaseItems(household.id),
+        loadRemotePrayerStatuses(household.id),
+      ]);
+      setPurchaseSyncStatus('synced');
+      return true;
+    } catch (error) {
+      setPurchaseSyncStatus('error');
+      setPurchaseSyncError(error instanceof Error ? error.message : 'The family list could not be joined.');
+      return false;
+    }
+  }, [ensureSupabaseSession, loadRemotePrayerStatuses, loadRemotePurchaseItems]);
 
   const updateSettings = useCallback((values: Partial<AppSettings>) => {
     setSettings((current) => ({ ...current, ...values }));
@@ -350,17 +801,30 @@ export function AppProvider({ children }: PropsWithChildren) {
     masjidTimesStatus: effectiveMasjidTimesStatus,
     workSessions,
     purchaseItems,
+    purchaseHousehold,
+    purchaseSyncStatus,
+    purchaseSyncError,
+    authStatus,
+    authEmail,
+    authError,
     activeSession: workSessions.find((session) => !session.clockOut),
     settings,
     insideWorkRadius,
     requestLocation,
     getPrayerStatuses,
+    getRecentMissedPrayerDays,
     savePrayerStatuses,
     toggleWorkSession,
     addPurchaseItem,
     togglePurchaseItem,
     removePurchaseItem,
     savePurchasePrice,
+    createPurchaseHousehold,
+    joinPurchaseHousehold,
+    signIn,
+    createAccount,
+    signInWithGoogle,
+    signOut,
     updateSettings,
   }), [
     hydrated,
@@ -374,16 +838,29 @@ export function AppProvider({ children }: PropsWithChildren) {
     effectiveMasjidTimesStatus,
     workSessions,
     purchaseItems,
+    purchaseHousehold,
+    purchaseSyncStatus,
+    purchaseSyncError,
+    authStatus,
+    authEmail,
+    authError,
     settings,
     insideWorkRadius,
     requestLocation,
     getPrayerStatuses,
+    getRecentMissedPrayerDays,
     savePrayerStatuses,
     toggleWorkSession,
     addPurchaseItem,
     togglePurchaseItem,
     removePurchaseItem,
     savePurchasePrice,
+    createPurchaseHousehold,
+    joinPurchaseHousehold,
+    signIn,
+    createAccount,
+    signInWithGoogle,
+    signOut,
     updateSettings,
   ]);
 

@@ -38,7 +38,7 @@ function Stepper({ value, label, onChange }: { value: string; label: string; onC
 }
 
 export default function SettingsScreen() {
-  const { coordinates, locationLabel, requestLocation, settings, updateSettings } = useApp();
+  const { authEmail, coordinates, locationLabel, requestLocation, settings, signOut, updateSettings } = useApp();
   const normalAdhan = useAudioPlayer(require('../../../assets/audio/nasser-al-qatami-adhan.mp3'));
   const fajrAdhan = useAudioPlayer(require('../../../assets/audio/fajr-adhan.mp3'));
   const toggleColor = { false: '#CDD1CC', true: colors.teal };
@@ -129,7 +129,15 @@ export default function SettingsScreen() {
         <Stepper value={clockText(settings.workEndMinutes)} label="End" onChange={(delta) => updateSettings({ workEndMinutes: Math.min(1425, Math.max(0, settings.workEndMinutes + delta * 15)) })} />
         <Stepper value={`${settings.remindBeforeMinutes}m`} label="Remind before" onChange={(delta) => updateSettings({ remindBeforeMinutes: Math.min(60, Math.max(0, settings.remindBeforeMinutes + delta * 5)) })} />
       </Card>
-      <Text style={styles.privacy}>Your location, prayer tracking, and work history stay on this device.</Text>
+      <SectionLabel>ACCOUNT</SectionLabel>
+      <Card style={styles.accountCard}>
+        <View style={styles.accountCopy}>
+          <Text style={styles.accountTitle}>Signed in</Text>
+          <Text style={styles.accountEmail}>{authEmail}</Text>
+        </View>
+        <Pressable onPress={() => { void signOut(); }} style={styles.signOutButton}><Text style={styles.signOutText}>Sign out</Text></Pressable>
+      </Card>
+      <Text style={styles.privacy}>Prayer tracking and purchase lists sync through your private family cloud. Work history and precise location stay on this device.</Text>
     </Screen>
   );
 }
@@ -166,5 +174,11 @@ const styles = StyleSheet.create({
   stopButton: { alignSelf: 'flex-start', paddingVertical: 4 },
   stopText: { color: colors.danger, fontSize: 11, fontWeight: '700' },
   soundBuildNote: { color: colors.secondary, fontSize: 10, lineHeight: 15 },
+  accountCard: { flexDirection: 'row', alignItems: 'center' },
+  accountCopy: { flex: 1 },
+  accountTitle: { color: colors.ink, fontSize: 14, fontWeight: '800' },
+  accountEmail: { color: colors.secondary, fontSize: 12, marginTop: 3 },
+  signOutButton: { backgroundColor: colors.sagePale, borderRadius: 999, paddingHorizontal: 13, paddingVertical: 9 },
+  signOutText: { color: colors.sageDark, fontSize: 12, fontWeight: '800' },
   privacy: { color: colors.secondary, fontSize: 12, lineHeight: 18, textAlign: 'center', paddingHorizontal: 20 },
 });

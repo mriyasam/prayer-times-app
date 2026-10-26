@@ -19,12 +19,25 @@ function queryFor(item: PurchaseItem) {
 }
 
 export default function PurchaseScreen() {
-  const { addPurchaseItem, purchaseItems, removePurchaseItem, savePurchasePrice, togglePurchaseItem } = useApp();
+  const {
+    addPurchaseItem,
+    createPurchaseHousehold,
+    joinPurchaseHousehold,
+    purchaseHousehold,
+    purchaseItems,
+    purchaseSyncError,
+    purchaseSyncStatus,
+    removePurchaseItem,
+    savePurchasePrice,
+    togglePurchaseItem,
+  } = useApp();
   const [name, setName] = useState('');
+  const [familyCode, setFamilyCode] = useState('');
   const [expanded, setExpanded] = useState<string | null>(null);
   const [editing, setEditing] = useState<PurchaseItem | null>(null);
   const [price, setPrice] = useState('');
   const [store, setStore] = useState('');
+  const syncBusy = purchaseSyncStatus === 'connecting' || purchaseSyncStatus === 'syncing';
 
   const add = () => { addPurchaseItem(name); setName(''); };
   const editPrice = (item: PurchaseItem) => {
@@ -35,6 +48,46 @@ export default function PurchaseScreen() {
 
   return (
     <Screen title="Purchase List">
+      {purchaseHousehold ? (
+        <Card style={styles.syncCard}>
+          <View style={styles.syncHeader}>
+            <View style={[styles.syncDot, purchaseSyncStatus === 'error' && styles.syncDotError]} />
+            <View style={styles.copy}>
+              <Text style={styles.syncTitle}>{purchaseSyncStatus === 'error' ? 'Saved locally — reconnecting' : syncBusy ? 'Syncing family list…' : 'Family list synced'}</Text>
+              <Text style={styles.syncBody}>Use this private code on another iPhone:</Text>
+            </View>
+          </View>
+          <Text selectable style={styles.familyCode}>{purchaseHousehold.code}</Text>
+          <Text style={styles.syncPrivacy}>Anyone with this code can join this purchase list. Keep it within your family.</Text>
+          {purchaseSyncError ? <Text style={styles.syncError}>{purchaseSyncError}</Text> : null}
+        </Card>
+      ) : (
+        <Card style={styles.syncCard}>
+          <Text style={styles.syncTitle}>Share this list across iPhones</Text>
+          <Text style={styles.syncBody}>Create one private family list on this phone, then enter its code on every other device.</Text>
+          <Pressable disabled={syncBusy} onPress={() => { void createPurchaseHousehold(); }} style={[styles.syncButton, syncBusy && styles.disabled]}>
+            <Text style={styles.syncButtonText}>{syncBusy ? 'Connecting…' : 'Create shared family list'}</Text>
+          </Pressable>
+          <View style={styles.orRow}><View style={styles.orLine} /><Text style={styles.orText}>OR JOIN EXISTING</Text><View style={styles.orLine} /></View>
+          <TextInput
+            value={familyCode}
+            onChangeText={(value) => setFamilyCode(value.toUpperCase().replace(/[^A-Z0-9]/g, ''))}
+            placeholder="10-character family code"
+            autoCapitalize="characters"
+            autoCorrect={false}
+            maxLength={10}
+            style={[styles.input, styles.codeInput]}
+          />
+          <Pressable
+            disabled={syncBusy || familyCode.length !== 10}
+            onPress={() => { void joinPurchaseHousehold(familyCode); }}
+            style={[styles.joinButton, (syncBusy || familyCode.length !== 10) && styles.disabled]}
+          >
+            <Text style={styles.joinButtonText}>Join family list</Text>
+          </Pressable>
+          {purchaseSyncError ? <Text style={styles.syncError}>{purchaseSyncError}</Text> : null}
+        </Card>
+      )}
       <Card>
         <TextInput value={name} onChangeText={setName} placeholder="Matta rice, chicken breasts…" returnKeyType="done" onSubmitEditing={add} style={styles.input} />
         <PrimaryButton label="Add to purchase list" icon="＋" onPress={add} />
@@ -74,6 +127,24 @@ export default function PurchaseScreen() {
 
 const styles = StyleSheet.create({
   input: { minHeight: 48, borderColor: colors.line, borderWidth: 1, borderRadius: 12, paddingHorizontal: 14, color: colors.ink, backgroundColor: '#FBFBF8', fontSize: 15 },
+  syncCard: { backgroundColor: colors.sagePale },
+  syncHeader: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  syncDot: { width: 10, height: 10, borderRadius: 5, backgroundColor: colors.teal },
+  syncDotError: { backgroundColor: colors.danger },
+  syncTitle: { color: colors.sageDark, fontSize: 17, fontWeight: '900' },
+  syncBody: { color: colors.secondary, fontSize: 12, lineHeight: 17, marginTop: 2 },
+  syncButton: { backgroundColor: colors.sage, borderRadius: 999, paddingVertical: 13, alignItems: 'center' },
+  syncButtonText: { color: '#fff', fontSize: 14, fontWeight: '800' },
+  joinButton: { borderColor: colors.sage, borderWidth: 1, borderRadius: 999, paddingVertical: 12, alignItems: 'center' },
+  joinButtonText: { color: colors.sageDark, fontSize: 14, fontWeight: '800' },
+  disabled: { opacity: 0.45 },
+  orRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginVertical: 2 },
+  orLine: { flex: 1, height: StyleSheet.hairlineWidth, backgroundColor: colors.sage },
+  orText: { color: colors.secondary, fontSize: 9, fontWeight: '900', letterSpacing: 0.8 },
+  codeInput: { textAlign: 'center', fontWeight: '800', letterSpacing: 2, fontVariant: ['tabular-nums'] },
+  familyCode: { color: colors.sageDark, backgroundColor: '#fff', borderRadius: 12, paddingVertical: 11, textAlign: 'center', fontSize: 21, fontWeight: '900', letterSpacing: 3, fontVariant: ['tabular-nums'] },
+  syncPrivacy: { color: colors.secondary, fontSize: 10, lineHeight: 15 },
+  syncError: { color: colors.danger, fontSize: 11, lineHeight: 16 },
   help: { color: colors.secondary, fontSize: 11, lineHeight: 16 }, empty: { color: colors.secondary, textAlign: 'center' }, completedCard: { opacity: 0.68 },
   header: { flexDirection: 'row', alignItems: 'center', gap: 11 }, check: { width: 28, height: 28, borderRadius: 8, borderColor: colors.sage, borderWidth: 2, alignItems: 'center', justifyContent: 'center' }, checked: { backgroundColor: colors.sage }, checkText: { color: '#fff', fontWeight: '900' },
   copy: { flex: 1 }, name: { color: colors.ink, fontSize: 18, fontWeight: '800' }, strike: { textDecorationLine: 'line-through' }, halal: { color: colors.teal, fontSize: 10, fontWeight: '900', letterSpacing: 1, marginTop: 3 }, remove: { color: colors.danger, fontSize: 11, fontWeight: '700' },

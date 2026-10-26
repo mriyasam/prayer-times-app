@@ -8,7 +8,10 @@ export function Screen({ title, children }: PropsWithChildren<{ title: string }>
   return (
     <SafeAreaView style={styles.safeArea} edges={['top']}>
       <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
-        <Text style={styles.pageTitle}>{title}</Text>
+        <View style={styles.pageHeader}>
+          <Text numberOfLines={1} style={styles.appTitle}>Darul Ilm</Text>
+          <Text style={styles.pageTitle}>{title}</Text>
+        </View>
         {children}
       </ScrollView>
     </SafeAreaView>
@@ -59,7 +62,9 @@ export function SettingRow({ icon, title, subtitle, trailing }: { icon: string; 
 const styles = StyleSheet.create({
   safeArea: { flex: 1, backgroundColor: colors.canvas },
   scrollContent: { padding: spacing.md, paddingBottom: 36, gap: spacing.md },
-  pageTitle: { color: colors.ink, fontSize: 38, lineHeight: 44, fontFamily: 'Georgia', marginBottom: 4 },
+  pageHeader: { gap: 1, marginBottom: 4 },
+  appTitle: { color: colors.ink, fontSize: 32, lineHeight: 38, fontFamily: 'Georgia' },
+  pageTitle: { color: colors.sageDark, fontSize: 14, lineHeight: 19, fontWeight: '800', letterSpacing: 0.8 },
   card: { backgroundColor: colors.card, borderColor: colors.line, borderWidth: StyleSheet.hairlineWidth, borderRadius: 18, padding: spacing.lg, gap: spacing.sm, shadowColor: '#000', shadowOpacity: 0.04, shadowRadius: 12, shadowOffset: { width: 0, height: 4 } },
   cardTitle: { color: colors.ink, fontSize: 22, fontFamily: 'Georgia' },
   body: { color: colors.secondary, fontSize: 15, lineHeight: 21 },

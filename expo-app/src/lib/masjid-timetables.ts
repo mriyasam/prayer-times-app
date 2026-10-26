@@ -110,11 +110,11 @@ export async function fetchMasjidTimetable(masjid: MasjidLocation, date = new Da
 export function applyPublishedTimetable(
   calculated: PrayerTimeItem[],
   published: PublishedTimetable | null,
-  source?: MasjidLocation['timetableSource'],
+  masjid?: MasjidLocation | null,
 ) {
-  if (!published || !source) return calculated;
+  if (!published || !masjid?.timetableSource) return calculated;
   return calculated.map((prayer) => {
-    if (source === 'JRJ' && prayer.name === 'Asr') return prayer;
+    if (masjid.publishedAsrMethod === 'Hanafi' && prayer.name === 'Asr') return prayer;
     const replacement = published.prayers[prayer.name];
     return replacement ? { name: prayer.name, ...replacement } : prayer;
   });

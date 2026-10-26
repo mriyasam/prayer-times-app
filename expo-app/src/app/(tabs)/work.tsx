@@ -107,7 +107,7 @@ export default function WorkScreen() {
 
   const workLocation = settings.workLocation;
   return (
-    <Screen title="Work">
+    <Screen title="Work Tracking">
       <Card style={styles.hero}>
         <Text style={styles.eyebrow}>{activeSession ? 'ON SHIFT' : 'OFF SHIFT'}</Text>
         <Text style={styles.schedule}>{clockText(settings.workStartMinutes)} – {clockText(settings.workEndMinutes)}</Text>

@@ -1,6 +1,6 @@
 export type PrayerName = 'Fajr' | 'Sunrise' | 'Dhuhr' | 'Jumuah' | 'Asr' | 'Maghrib' | 'Isha';
 export type TrackablePrayer = Exclude<PrayerName, 'Sunrise'>;
-export type PrayerStatus = 'Done' | 'Late' | 'Missed';
+export type PrayerStatus = 'On time' | 'Late' | 'Missed';
 export type MadhabSetting = 'Shafi' | 'Hanafi';
 export type CalculationMethodSetting = 'NorthAmerica';
 export type PrayerSourceSetting = 'ISNA' | 'NearestMasjid';
@@ -34,6 +34,7 @@ export type MasjidLocation = {
   distanceMeters: number;
   timetableSource?: 'JRJ' | 'Assiddiq';
   website?: string;
+  publishedAsrMethod?: 'Hanafi' | 'Compatible';
 };
 
 export type AppSettings = {

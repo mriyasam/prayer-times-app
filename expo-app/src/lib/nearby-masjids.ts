@@ -3,7 +3,7 @@ import * as Location from 'expo-location';
 import type { MasjidLocation } from '@/types';
 
 type Coordinates = { latitude: number; longitude: number };
-type DirectoryMasjid = Pick<MasjidLocation, 'id' | 'name' | 'address' | 'timetableSource' | 'website'>;
+type DirectoryMasjid = Pick<MasjidLocation, 'id' | 'name' | 'address' | 'timetableSource' | 'website' | 'publishedAsrMethod'>;
 
 const MAX_RESULTS = 3;
 const directory: DirectoryMasjid[] = [
@@ -13,6 +13,7 @@ const directory: DirectoryMasjid[] = [
     address: '6650 4 Ave SW, Edmonton, AB T6X 1A3',
     timetableSource: 'JRJ',
     website: 'https://jrjedmonton.org/',
+    publishedAsrMethod: 'Hanafi',
   },
   {
     id: 'assiddiq',
@@ -20,6 +21,7 @@ const directory: DirectoryMasjid[] = [
     address: '5525 Gateway Blvd NW, Edmonton, AB T6H 2H3',
     timetableSource: 'Assiddiq',
     website: 'https://assiddiq.ca/',
+    publishedAsrMethod: 'Compatible',
   },
   { id: 'mce', name: 'Muslim Community of Edmonton Mosque', address: '10721 86 Ave NW, Edmonton, AB' },
   { id: 'annoor', name: 'Annoor Islamic Centre', address: '332 Saddleback Rd NW, Edmonton, AB' },

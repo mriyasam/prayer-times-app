@@ -1,6 +1,7 @@
-import { Tabs } from 'expo-router';
-import { ColorValue, StyleSheet, Text } from 'react-native';
+import { Redirect, Tabs } from 'expo-router';
+import { ActivityIndicator, ColorValue, StyleSheet, Text, View } from 'react-native';
 
+import { useApp } from '@/context/app-provider';
 import { colors } from '@/theme';
 
 function TabIcon({ value, color }: { value: string; color: ColorValue }) {
@@ -8,6 +9,11 @@ function TabIcon({ value, color }: { value: string; color: ColorValue }) {
 }
 
 export default function TabLayout() {
+  const { authStatus } = useApp();
+  if (authStatus === 'checking') {
+    return <View style={styles.loading}><ActivityIndicator color={colors.sageDark} /></View>;
+  }
+  if (authStatus !== 'signed-in') return <Redirect href="/" />;
   return (
     <Tabs
       screenOptions={{
@@ -28,6 +34,7 @@ export default function TabLayout() {
 }
 
 const styles = StyleSheet.create({
+  loading: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.canvas },
   tabBar: { height: 86, paddingTop: 7, paddingBottom: 19, backgroundColor: '#FCFBF8', borderTopColor: colors.line },
   label: { fontSize: 10, fontWeight: '600' },
   icon: { fontSize: 21, lineHeight: 24 },

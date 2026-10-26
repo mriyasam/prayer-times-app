@@ -26,6 +26,7 @@ expo-qr.png
 # Secrets and local configuration
 .env
 .env.*
+!expo-app/.env.example
 *.p12
 *.mobileprovision
 *.cer
