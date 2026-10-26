@@ -5,7 +5,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Card, EmptyLocation, Screen, SectionLabel } from '@/components/primitives';
 import { useApp } from '@/context/app-provider';
 import { findNearbyMasjids } from '@/lib/nearby-masjids';
-import { formatTime } from '@/lib/prayer-times';
+import { formatTime, getNextPrayer } from '@/lib/prayer-times';
 import { colors, spacing } from '@/theme';
 import { MasjidLocation } from '@/types';
 
@@ -36,6 +36,15 @@ function formatTemperature(celsius: number | null, unit: '°F' | '°C') {
   return `${Math.round(value)}${unit}`;
 }
 
+function countdownText(target: Date | undefined, now: Date) {
+  if (!target) return '—';
+  const totalSeconds = Math.max(0, Math.ceil((target.getTime() - now.getTime()) / 1000));
+  const hours = Math.floor(totalSeconds / 3600);
+  const minutes = Math.floor((totalSeconds % 3600) / 60);
+  const seconds = totalSeconds % 60;
+  return `${hours}:${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
+}
+
 export default function PrayerScreen() {
   const {
     cityName,
@@ -57,11 +66,18 @@ export default function PrayerScreen() {
   const [masjidPickerExpanded, setMasjidPickerExpanded] = useState(!settings.selectedMasjid);
   const [masjidLoading, setMasjidLoading] = useState(false);
   const [masjidError, setMasjidError] = useState<string | null>(null);
+  const [now, setNow] = useState(() => new Date());
   const friday = new Date().getDay() === 5;
   const today = new Date();
   const gregorianDate = today.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' });
   const hijriDate = formatHijriDate(today);
   const jumuahTimes = masjidJumuahTimes.length ? masjidJumuahTimes : settings.jumuahTimes;
+  const prayerCoordinates = settings.prayerSource === 'NearestMasjid' && settings.selectedMasjid
+    ? settings.selectedMasjid
+    : coordinates;
+  const liveNextPrayer = prayerCoordinates
+    ? getNextPrayer(prayerTimes, prayerCoordinates.latitude, prayerCoordinates.longitude, settings, now)
+    : nextPrayer;
 
   const loadNearbyMasjids = useCallback(async (autoSelect: boolean) => {
     if (!coordinates) return;
@@ -83,6 +99,11 @@ export default function PrayerScreen() {
       void Promise.resolve().then(() => loadNearbyMasjids(true));
     }
   }, [coordinates, loadNearbyMasjids, settings.prayerSource]);
+
+  useEffect(() => {
+    const timer = setInterval(() => setNow(new Date()), 1000);
+    return () => clearInterval(timer);
+  }, []);
 
   const selectMasjid = (masjid: MasjidLocation) => {
     updateSettings({ prayerSource: 'NearestMasjid', selectedMasjid: masjid });
@@ -162,21 +183,27 @@ export default function PrayerScreen() {
             </Card>
           ) : null}
           <Card style={styles.hero}>
-            <View style={styles.heroTopRow}>
-              <View>
+            <View style={styles.heroContentRow}>
+              <View style={styles.nextPrayerCopy}>
                 <Text style={styles.eyebrow}>NEXT PRAYER</Text>
-                <Text style={styles.heroCity}>{cityName || locationLabel}</Text>
+                <Text style={styles.nextName}>{liveNextPrayer?.name ?? '—'}</Text>
+                <Text style={styles.nextTime}>{liveNextPrayer ? formatTime(liveNextPrayer.date) : '—'}</Text>
+                <View style={styles.countdownBlock}>
+                  <Text style={styles.countdownLabel}>TIME TO NEXT PRAYER</Text>
+                  <Text style={styles.countdown}>{countdownText(liveNextPrayer?.date, now)}</Text>
+                </View>
               </View>
-              <View style={styles.temperatureBubble}>
-                <Text style={styles.temperature}>{formatTemperature(currentTemperatureC, settings.temperatureUnit)}</Text>
-                <Text style={styles.temperatureLabel}>NOW</Text>
+              <View style={styles.weatherColumn}>
+                <Text style={styles.heroCity}>{cityName || locationLabel}</Text>
+                <View style={styles.temperatureBubble}>
+                  <Text style={styles.temperature}>{formatTemperature(currentTemperatureC, settings.temperatureUnit)}</Text>
+                  <Text style={styles.temperatureLabel}>NOW</Text>
+                </View>
               </View>
             </View>
-            <Text style={styles.nextName}>{nextPrayer?.name ?? '—'}</Text>
-            <Text style={styles.nextTime}>{nextPrayer ? formatTime(nextPrayer.date) : '—'}</Text>
             <View style={styles.dateBlock}>
-              <Text style={styles.gregorianDate}>{gregorianDate}</Text>
               <Text style={styles.hijriDate}>{hijriDate}</Text>
+              <Text style={styles.gregorianDate}>{gregorianDate}</Text>
             </View>
           </Card>
           <SectionLabel>TODAY</SectionLabel>
@@ -252,17 +279,22 @@ const styles = StyleSheet.create({
   masjidMessage: { color: colors.secondary, fontSize: 12, paddingVertical: 10 },
   error: { color: colors.danger, fontSize: 12, lineHeight: 17, paddingVertical: 8 },
   hero: { backgroundColor: colors.sageDark, minHeight: 230, justifyContent: 'center' },
-  heroTopRow: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between' },
+  heroContentRow: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between' },
   eyebrow: { color: '#D8E5D8', fontSize: 12, fontWeight: '800', letterSpacing: 1.4 },
-  heroCity: { color: '#BFD3C3', fontSize: 13, fontWeight: '700', marginTop: 4 },
+  weatherColumn: { alignItems: 'center' },
+  heroCity: { color: '#D8E5D8', fontSize: 11, fontWeight: '800', marginBottom: 4 },
   temperatureBubble: { minWidth: 60, borderRadius: 15, backgroundColor: 'rgba(255,255,255,0.12)', alignItems: 'center', paddingHorizontal: 10, paddingVertical: 8 },
   temperature: { color: '#fff', fontSize: 20, fontWeight: '900' },
   temperatureLabel: { color: '#BFD3C3', fontSize: 8, fontWeight: '900', letterSpacing: 1, marginTop: 1 },
+  nextPrayerCopy: { flex: 1, paddingRight: 14 },
   nextName: { color: '#fff', fontSize: 34, fontFamily: 'Georgia', marginTop: spacing.xs },
   nextTime: { color: '#D8E5D8', fontSize: 24, fontWeight: '700', marginTop: 2 },
-  dateBlock: { borderTopColor: 'rgba(255,255,255,0.18)', borderTopWidth: StyleSheet.hairlineWidth, paddingTop: 11, marginTop: 7 },
-  gregorianDate: { color: '#F4F7F4', fontSize: 12, fontWeight: '700' },
-  hijriDate: { color: '#CFE0D2', fontSize: 12, marginTop: 3 },
+  countdownBlock: { alignItems: 'flex-start', marginTop: 9 },
+  countdown: { color: '#fff', fontSize: 23, fontWeight: '900', fontVariant: ['tabular-nums'], marginTop: 3 },
+  countdownLabel: { color: '#E4EEE6', fontSize: 9, fontWeight: '900', letterSpacing: 0.45 },
+  dateBlock: { borderTopColor: 'rgba(255,255,255,0.18)', borderTopWidth: StyleSheet.hairlineWidth, paddingTop: 11, marginTop: 7, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
+  gregorianDate: { flex: 1, color: '#F4F7F4', fontSize: 12, fontWeight: '700', textAlign: 'right' },
+  hijriDate: { flex: 1, color: '#CFE0D2', fontSize: 12, fontWeight: '600' },
   listCard: { paddingVertical: 4, gap: 0 },
   row: { minHeight: 56, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   divider: { borderBottomColor: colors.line, borderBottomWidth: StyleSheet.hairlineWidth },

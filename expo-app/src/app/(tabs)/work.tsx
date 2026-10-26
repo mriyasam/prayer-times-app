@@ -5,11 +5,12 @@ import { Linking, Pressable, StyleSheet, Switch, Text, TextInput, View } from 'r
 import { Card, PrimaryButton, Screen, SectionLabel } from '@/components/primitives';
 import { WorkMap } from '../../components/work-map';
 import { useApp } from '@/context/app-provider';
-import { knownPlaces } from '@/lib/known-places';
+import { addressesMatch, assignedWorkPlaceForEmail, knownPlaces } from '@/lib/known-places';
 import { colors } from '@/theme';
 
 function clockText(minutes: number) {
-  return `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
+  const hour = Math.floor(minutes / 60);
+  return `${hour % 12 || 12}:${String(minutes % 60).padStart(2, '0')} ${hour >= 12 ? 'PM' : 'AM'}`;
 }
 
 function sessionMinutes(start: string, end?: string) {
@@ -48,13 +49,13 @@ function verifiedAddress(place: Location.LocationGeocodedAddress, fallback: stri
 }
 
 export default function WorkScreen() {
-  const { activeSession, insideWorkRadius, requestLocation, settings, toggleWorkSession, updateSettings, workSessions } = useApp();
-  const [address, setAddress] = useState(settings.workLocation?.address ?? '4525 101 St NW, Edmonton, AB');
+  const { activeSession, authEmail, insideWorkRadius, requestLocation, settings, toggleWorkSession, updateSettings, workSessions } = useApp();
+  const assignedWorkPlace = assignedWorkPlaceForEmail(authEmail);
   const [searching, setSearching] = useState(false);
   const [addressMessage, setAddressMessage] = useState<string | null>(null);
   const [weekOpen, setWeekOpen] = useState(false);
   const [selectedWeek, setSelectedWeek] = useState(startOfWeek(new Date()));
-  const defaultOfficeInitialized = useRef(false);
+  const initializedOfficeAddress = useRef<string | null>(null);
   const toggleColor = { false: '#CDD1CC', true: colors.teal };
 
   const weeks = useMemo(() => Array.from({ length: 12 }, (_, index) => {
@@ -72,10 +73,9 @@ export default function WorkScreen() {
   }, [selectedWeek, workSessions]);
   const totalMinutes = weekSessions.reduce((total, session) => total + sessionMinutes(session.clockIn, session.clockOut), 0);
 
-  const findAddress = useCallback(async (requestedAddress = address) => {
+  const findAddress = useCallback(async (requestedAddress = assignedWorkPlace.address) => {
     const searchAddress = requestedAddress.trim();
     if (!searchAddress) return;
-    setAddress(searchAddress);
     setSearching(true);
     setAddressMessage(null);
     try {
@@ -104,15 +104,14 @@ export default function WorkScreen() {
     } finally {
       setSearching(false);
     }
-  }, [address, requestLocation, updateSettings]);
+  }, [assignedWorkPlace.address, requestLocation, updateSettings]);
 
   useEffect(() => {
-    if (settings.workLocation || defaultOfficeInitialized.current) return;
-    const bcsOffice = knownPlaces.find((place) => place.name === 'BCS Office');
-    if (!bcsOffice) return;
-    defaultOfficeInitialized.current = true;
-    void Promise.resolve().then(() => findAddress(bcsOffice.address));
-  }, [findAddress, settings.workLocation]);
+    if (settings.workLocation && addressesMatch(settings.workLocation.address, assignedWorkPlace.address)) return;
+    if (initializedOfficeAddress.current === assignedWorkPlace.address) return;
+    initializedOfficeAddress.current = assignedWorkPlace.address;
+    void Promise.resolve().then(() => findAddress(assignedWorkPlace.address));
+  }, [assignedWorkPlace.address, findAddress, settings.workLocation]);
 
   const workLocation = settings.workLocation;
   return (
@@ -130,19 +129,19 @@ export default function WorkScreen() {
         </View>
         <View style={styles.shiftFooter}>
           <Text style={styles.started}>{activeSession
-            ? `Started ${new Date(activeSession.clockIn).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`
+            ? `Started ${new Date(activeSession.clockIn).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', hour12: true })}`
             : settings.autoWorkTracking ? 'Starts automatically inside the work zone' : 'Automatic tracking is off'}</Text>
-          <Pressable onPress={toggleWorkSession} style={({ pressed }) => [styles.clockButton, pressed && styles.pressed]}>
-            <Text style={styles.clockButtonText}>{activeSession ? 'Clock out' : 'Clock in'}</Text>
+          <Pressable disabled={!activeSession && !insideWorkRadius} onPress={toggleWorkSession} style={({ pressed }) => [styles.clockButton, !activeSession && !insideWorkRadius && styles.clockButtonDisabled, pressed && styles.pressed]}>
+            <Text style={styles.clockButtonText}>{activeSession ? 'Clock out' : insideWorkRadius ? 'Clock in' : 'At office only'}</Text>
           </Pressable>
         </View>
       </Card>
 
       <SectionLabel>WORK LOCATION</SectionLabel>
       <Card>
-        <TextInput value={address} onChangeText={setAddress} placeholder="Enter a Canadian address" autoCapitalize="words" returnKeyType="search" onSubmitEditing={() => findAddress()} style={styles.input} />
-        <PrimaryButton label={searching ? 'Checking address…' : 'Find and verify on map'} onPress={() => findAddress()} />
-        <View style={styles.placeChips}>{knownPlaces.map((place) => <Pressable key={place.name} onPress={() => findAddress(place.address)} style={styles.placeChip}><Text style={styles.placeChipText}>{place.name}</Text></Pressable>)}</View>
+        <TextInput value={assignedWorkPlace.address} editable={false} placeholder="Assigned work address" style={styles.input} />
+        <PrimaryButton label={searching ? 'Checking address…' : 'Verify assigned location on map'} onPress={() => findAddress(assignedWorkPlace.address)} />
+        <View style={styles.placeChips}><View style={styles.placeChip}><Text style={styles.placeChipText}>Assigned: {assignedWorkPlace.name}</Text></View></View>
         {addressMessage ? <Text style={styles.message}>{addressMessage}</Text> : null}
         {workLocation ? (
           <>
@@ -180,7 +179,7 @@ export default function WorkScreen() {
         <Card key={session.id} style={styles.session}>
           <View>
             <Text style={styles.day}>{new Date(session.clockIn).toLocaleDateString([], { weekday: 'long', month: 'short', day: 'numeric' })}</Text>
-            <Text style={styles.range}>{new Date(session.clockIn).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })} – {session.clockOut ? new Date(session.clockOut).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : 'Now'}</Text>
+            <Text style={styles.range}>{new Date(session.clockIn).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', hour12: true })} – {session.clockOut ? new Date(session.clockOut).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', hour12: true }) : 'Now'}</Text>
           </View>
           <Text style={styles.duration}>{durationText(sessionMinutes(session.clockIn, session.clockOut))}</Text>
         </Card>
@@ -204,6 +203,7 @@ const styles = StyleSheet.create({
   shiftFooter: { flexDirection: 'row', alignItems: 'center', gap: 10, borderTopColor: colors.line, borderTopWidth: StyleSheet.hairlineWidth, paddingTop: 10 },
   started: { flex: 1, color: colors.secondary, fontSize: 11, lineHeight: 15 },
   clockButton: { borderRadius: 999, backgroundColor: colors.sage, paddingHorizontal: 13, paddingVertical: 8 },
+  clockButtonDisabled: { backgroundColor: colors.secondary, opacity: 0.62 },
   clockButtonText: { color: '#fff', fontSize: 11, fontWeight: '800' },
   pressed: { opacity: 0.7 },
   input: { minHeight: 48, borderColor: colors.line, borderWidth: 1, borderRadius: 12, paddingHorizontal: 14, color: colors.ink, backgroundColor: '#FBFBF8', fontSize: 15 },

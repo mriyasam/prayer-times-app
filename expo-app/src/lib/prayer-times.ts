@@ -49,7 +49,7 @@ export function getNextPrayer(
 }
 
 export function formatTime(date: Date): string {
-  return new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' }).format(date);
+  return new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit', hour12: true }).format(date);
 }
 
 export function dayKey(date = new Date()): string {

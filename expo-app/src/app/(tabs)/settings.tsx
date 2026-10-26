@@ -22,7 +22,8 @@ const adhanPrayers: { name: AdhanPrayerName; label: string }[] = [
 ];
 
 function clockText(minutes: number) {
-  return `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
+  const hour = Math.floor(minutes / 60);
+  return `${hour % 12 || 12}:${String(minutes % 60).padStart(2, '0')} ${hour >= 12 ? 'PM' : 'AM'}`;
 }
 
 function Stepper({ value, label, onChange }: { value: string; label: string; onChange: (delta: number) => void }) {

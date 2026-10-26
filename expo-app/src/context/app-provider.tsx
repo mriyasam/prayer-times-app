@@ -14,7 +14,7 @@ import {
 import { Platform, Vibration } from 'react-native';
 
 import { calculatePrayerTimes, dayKey, getNextPrayer } from '@/lib/prayer-times';
-import { knownPlaces, needsHalalOnly } from '@/lib/known-places';
+import { addressesMatch, assignedWorkPlaceForEmail, knownPlaces, needsHalalOnly } from '@/lib/known-places';
 import { applyPublishedTimetable, fetchMasjidTimetable, PublishedTimetable } from '@/lib/masjid-timetables';
 import { isSupabaseConfigured, supabase } from '@/lib/supabase';
 import { AppSettings, PrayerName, PrayerStatus, PrayerTimeItem, PurchaseItem, TrackablePrayer, WorkSession } from '@/types';
@@ -231,6 +231,28 @@ export function AppProvider({ children }: PropsWithChildren) {
       // Keep the current session usable if persistence temporarily fails.
     });
   }, [hydrated, purchaseHousehold, purchaseItems, settings, statuses, workSessions]);
+
+  useEffect(() => {
+    if (!hydrated || !authEmail) return;
+    const assignedPlace = assignedWorkPlaceForEmail(authEmail);
+    if (settings.workLocation && addressesMatch(settings.workLocation.address, assignedPlace.address)) return;
+    let active = true;
+    Location.geocodeAsync(assignedPlace.address)
+      .then((matches) => {
+        if (!active || !matches[0]) return;
+        setSettings((current) => ({
+          ...current,
+          workLocation: {
+            address: assignedPlace.address,
+            verifiedAddress: `${assignedPlace.name} • ${assignedPlace.address}`,
+            latitude: matches[0].latitude,
+            longitude: matches[0].longitude,
+          },
+        }));
+      })
+      .catch(() => undefined);
+    return () => { active = false; };
+  }, [authEmail, hydrated, settings.workLocation]);
 
   useEffect(() => {
     if (!isSupabaseConfigured) return;
@@ -535,7 +557,10 @@ export function AppProvider({ children }: PropsWithChildren) {
   }, [loadLocation]);
 
   useEffect(() => {
-    const workLocation = settings.workLocation;
+    const assignedPlace = assignedWorkPlaceForEmail(authEmail);
+    const workLocation = settings.workLocation && addressesMatch(settings.workLocation.address, assignedPlace.address)
+      ? settings.workLocation
+      : null;
     if ((!settings.workReminders && !settings.autoWorkTracking) || !workLocation || locationPermission !== Location.PermissionStatus.GRANTED) {
       wasInsideWorkRadius.current = false;
       return;
@@ -598,7 +623,7 @@ export function AppProvider({ children }: PropsWithChildren) {
     ).then((value) => { subscription = value; }).catch(() => undefined);
 
     return () => subscription?.remove();
-  }, [locationPermission, settings.autoWorkTracking, settings.sound, settings.vibrate, settings.workLocation, settings.workRadiusMeters, settings.workReminders]);
+  }, [authEmail, locationPermission, settings.autoWorkTracking, settings.sound, settings.vibrate, settings.workLocation, settings.workRadiusMeters, settings.workReminders]);
 
   const prayerCoordinates = useMemo(() => {
     if (settings.prayerSource === 'NearestMasjid' && settings.selectedMasjid) {
@@ -701,9 +726,10 @@ export function AppProvider({ children }: PropsWithChildren) {
           index === activeIndex ? { ...session, clockOut: new Date().toISOString() } : session,
         );
       }
+      if (!insideWorkRadius) return current;
       return [{ id: `${Date.now()}`, clockIn: new Date().toISOString() }, ...current];
     });
-  }, []);
+  }, [insideWorkRadius]);
 
   const addPurchaseItem = useCallback((name: string) => {
     const trimmed = name.trim();
