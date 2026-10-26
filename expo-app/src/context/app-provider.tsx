@@ -13,7 +13,7 @@ import {
 } from 'react';
 import { AppState, Platform, Vibration } from 'react-native';
 
-import { calculatePrayerTimes, dayKey, getNextPrayer } from '@/lib/prayer-times';
+import { calculatePrayerTimes, dayKey, formatTime, getNextPrayer, getUpcomingPrayerItems } from '@/lib/prayer-times';
 import { addressesMatch, assignedWorkPlaceForEmail, knownPlaces, needsHalalOnly } from '@/lib/known-places';
 import { applyPublishedTimetable, fetchMasjidTimetable, PublishedTimetable } from '@/lib/masjid-timetables';
 import { isSupabaseConfigured, supabase } from '@/lib/supabase';
@@ -43,6 +43,7 @@ const defaultSettings: AppSettings = {
     Maghrib: { enabled: true, sound: 'NasserAlQatami' },
     Isha: { enabled: true, sound: 'NasserAlQatami' },
   },
+  prayerReminderMinutes: 0,
   workReminders: true,
   autoWorkTracking: true,
   sound: true,
@@ -98,6 +99,7 @@ type AppContextValue = {
   locationError: string | null;
   prayerTimes: PrayerTimeItem[];
   nextPrayer?: PrayerTimeItem;
+  upcomingPrayers: PrayerTimeItem[];
   masjidJumuahTimes: number[];
   masjidTimesStatus: 'calculated' | 'loading' | 'live' | 'fallback';
   workSessions: WorkSession[];
@@ -229,9 +231,11 @@ export function AppProvider({ children }: PropsWithChildren) {
   const [publishedTimetable, setPublishedTimetable] = useState<PublishedTimetable | null>(null);
   const [masjidTimesStatus, setMasjidTimesStatus] = useState<AppContextValue['masjidTimesStatus']>('calculated');
   const [prayerRefreshAt, setPrayerRefreshAt] = useState(() => new Date());
+  const [prayerClock, setPrayerClock] = useState(() => new Date());
   const [insideWorkRadius, setInsideWorkRadius] = useState(false);
   const wasInsideWorkRadius = useRef(false);
   const lastPrayerRefreshSlot = useRef(prayerRefreshSlot(new Date()));
+  const prayerReminderIds = useRef<string[]>([]);
   const knownPlaceCoordinates = useRef<{ name: string; address: string; latitude: number; longitude: number }[] | null>(null);
 
   useEffect(() => {
@@ -251,6 +255,11 @@ export function AppProvider({ children }: PropsWithChildren) {
         });
       })
       .finally(() => setHydrated(true));
+  }, []);
+
+  useEffect(() => {
+    const interval = setInterval(() => setPrayerClock(new Date()), 15000);
+    return () => clearInterval(interval);
   }, []);
 
   useEffect(() => {
@@ -738,12 +747,62 @@ export function AppProvider({ children }: PropsWithChildren) {
     ? masjidTimesStatus
     : 'calculated';
 
+  const upcomingPrayers = useMemo(
+    () => prayerCoordinates
+      ? getUpcomingPrayerItems(prayerTimes, prayerCoordinates.latitude, prayerCoordinates.longitude, settings, prayerClock)
+      : [],
+    [prayerClock, prayerCoordinates, prayerTimes, settings],
+  );
+
   const nextPrayer = useMemo(
     () => prayerCoordinates
       ? getNextPrayer(prayerTimes, prayerCoordinates.latitude, prayerCoordinates.longitude, settings)
       : undefined,
     [prayerCoordinates, prayerTimes, settings],
   );
+
+  useEffect(() => {
+    let active = true;
+    const scheduleReminders = async () => {
+      const existing = await Notifications.getAllScheduledNotificationsAsync().catch(() => []);
+      const existingPrayerIds = existing.filter((request) => request.content.data?.kind === 'prayer-reminder').map((request) => request.identifier);
+      const idsToCancel = [...new Set([...prayerReminderIds.current, ...existingPrayerIds])];
+      await Promise.all(idsToCancel.map((id) => Notifications.cancelScheduledNotificationAsync(id).catch(() => undefined)));
+      prayerReminderIds.current = [];
+      if (!prayerCoordinates || settings.prayerReminderMinutes <= 0) return;
+      const permission = await Notifications.requestPermissionsAsync();
+      if (permission.status !== 'granted' || !active) return;
+      const tomorrow = new Date();
+      tomorrow.setDate(tomorrow.getDate() + 1);
+      const candidates = [...prayerTimes, ...calculatePrayerTimes(prayerCoordinates.latitude, prayerCoordinates.longitude, settings, tomorrow)]
+        .filter((item) => item.name !== 'Sunrise')
+        .sort((left, right) => left.date.getTime() - right.date.getTime());
+      const now = Date.now();
+      const intervalLabel = settings.prayerReminderMinutes >= 60 && settings.prayerReminderMinutes % 60 === 0
+        ? `${settings.prayerReminderMinutes / 60} hour${settings.prayerReminderMinutes === 60 ? '' : 's'}`
+        : `${settings.prayerReminderMinutes} minutes`;
+      const ids: string[] = [];
+      for (const item of candidates) {
+        const reminderAt = new Date(item.date.getTime() - settings.prayerReminderMinutes * 60000);
+        if (reminderAt.getTime() <= now) continue;
+        const prayerName = item.name === 'Dhuhr' && item.date.getDay() === 5 ? 'Jumuah' : item.name;
+        const id = await Notifications.scheduleNotificationAsync({
+          content: {
+            title: `${prayerName} in ${intervalLabel}`,
+            body: `${prayerName} is at ${formatTime(item.date)}.`,
+            sound: 'default',
+            data: { kind: 'prayer-reminder', prayer: prayerName },
+          },
+          trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: reminderAt },
+        }).catch(() => null);
+        if (id) ids.push(id);
+      }
+      if (active) prayerReminderIds.current = ids;
+      else await Promise.all(ids.map((id) => Notifications.cancelScheduledNotificationAsync(id).catch(() => undefined)));
+    };
+    void scheduleReminders();
+    return () => { active = false; };
+  }, [prayerCoordinates, prayerTimes, settings]);
 
   const getPrayerStatuses = useCallback((date: Date) => statuses[dayKey(date)] ?? {}, [statuses]);
 
@@ -983,6 +1042,7 @@ export function AppProvider({ children }: PropsWithChildren) {
     locationError,
     prayerTimes,
     nextPrayer,
+    upcomingPrayers,
     masjidJumuahTimes: effectiveMasjidTimesStatus === 'live' ? publishedTimetable?.jumuahTimes ?? [] : [],
     masjidTimesStatus: effectiveMasjidTimesStatus,
     workSessions,
@@ -1029,6 +1089,7 @@ export function AppProvider({ children }: PropsWithChildren) {
     locationError,
     prayerTimes,
     nextPrayer,
+    upcomingPrayers,
     publishedTimetable,
     effectiveMasjidTimesStatus,
     workSessions,

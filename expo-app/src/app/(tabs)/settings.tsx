@@ -27,6 +27,12 @@ function clockText(minutes: number) {
   return `${hour % 12 || 12}:${String(minutes % 60).padStart(2, '0')} ${hour >= 12 ? 'PM' : 'AM'}`;
 }
 
+function reminderText(minutes: number) {
+  if (!minutes) return 'Off';
+  if (minutes % 60 === 0) return `${minutes / 60}h`;
+  return `${minutes}m`;
+}
+
 function Stepper({ value, label, onChange }: { value: string; label: string; onChange: (delta: number) => void }) {
   return (
     <SettingRow icon="◷" title={label} trailing={
@@ -86,6 +92,7 @@ export default function SettingsScreen() {
       <SectionLabel>PRAYER SETTINGS</SectionLabel>
       <Card style={styles.group}>
         <SettingRow icon="☀" title="Asr method" trailing={<Pressable onPress={() => updateSettings({ madhab: settings.madhab === 'Shafi' ? 'Hanafi' : 'Shafi' })} style={styles.pill}><Text style={styles.pillText}>{settings.madhab}</Text></Pressable>} />
+        <Stepper value={reminderText(settings.prayerReminderMinutes)} label="Next prayer reminder" onChange={(delta) => updateSettings({ prayerReminderMinutes: Math.min(180, Math.max(0, settings.prayerReminderMinutes + delta * 15)) })} />
         <View style={styles.adhanSection}>
           <Text style={styles.soundTitle}>Adhan by prayer</Text>
           <Text style={styles.soundNote}>Turn each prayer on or off and choose its audio. Fajr uses the attached Fajr recording by default; all others use Nasser Al-Qatami.</Text>

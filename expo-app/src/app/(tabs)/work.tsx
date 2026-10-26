@@ -1,13 +1,13 @@
 import * as Location from 'expo-location';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Alert, Linking, Modal, Pressable, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 
 import { Card, PrimaryButton, Screen, SectionLabel } from '@/components/primitives';
 import { WorkMap } from '../../components/work-map';
 import { useApp } from '@/context/app-provider';
-import { addressesMatch, assignedWorkPlaceForEmail, knownPlaces } from '@/lib/known-places';
+import { assignedWorkPlaceForEmail, knownPlaces } from '@/lib/known-places';
 import { colors } from '@/theme';
-import { WorkSession } from '@/types';
+import { WorkLocation, WorkSession } from '@/types';
 
 function clockText(minutes: number) {
   const hour = Math.floor(minutes / 60);
@@ -66,17 +66,19 @@ function dateWithEditedTime(original: string, input: string) {
 }
 
 export default function WorkScreen() {
-  const { activeSession, authEmail, deleteWorkSession, insideWorkRadius, requestLocation, settings, toggleWorkSession, updateSettings, updateWorkSession, workSessions } = useApp();
+  const { activeSession, authEmail, coordinates, deleteWorkSession, insideWorkRadius, locationAddress, locationLabel, locationRefreshing, requestLocation, settings, toggleWorkSession, updateSettings, updateWorkSession, workSessions } = useApp();
   const assignedWorkPlace = assignedWorkPlaceForEmail(authEmail);
   const [searching, setSearching] = useState(false);
   const [addressMessage, setAddressMessage] = useState<string | null>(null);
+  const [mapAddress, setMapAddress] = useState(locationAddress || locationLabel);
+  const [mapLocation, setMapLocation] = useState<WorkLocation | null>(null);
+  const [followCurrentLocation, setFollowCurrentLocation] = useState(true);
   const [weekOpen, setWeekOpen] = useState(false);
   const [selectedWeek, setSelectedWeek] = useState(startOfWeek(new Date()));
   const [editingSession, setEditingSession] = useState<WorkSession | null>(null);
   const [editStart, setEditStart] = useState('');
   const [editEnd, setEditEnd] = useState('');
   const [editError, setEditError] = useState<string | null>(null);
-  const initializedOfficeAddress = useRef<string | null>(null);
   const toggleColor = { false: '#CDD1CC', true: colors.teal };
 
   const weeks = useMemo(() => Array.from({ length: 12 }, (_, index) => {
@@ -135,13 +137,13 @@ export default function WorkScreen() {
     );
   };
 
-  const findAddress = useCallback(async (requestedAddress = assignedWorkPlace.address) => {
+  const findAddress = useCallback(async (requestedAddress = mapAddress) => {
     const searchAddress = requestedAddress.trim();
     if (!searchAddress) return;
+    setFollowCurrentLocation(false);
     setSearching(true);
     setAddressMessage(null);
     try {
-      await requestLocation();
       const matches = await Location.geocodeAsync(searchAddress);
       const match = matches[0];
       if (!match) {
@@ -152,28 +154,35 @@ export default function WorkScreen() {
       const known = knownPlaces.find((place) => place.address.toLowerCase() === searchAddress.toLowerCase());
       const mapAddress = places[0] ? verifiedAddress(places[0], searchAddress) : searchAddress;
       const label = known ? `${known.name} • ${known.address}` : mapAddress;
-      updateSettings({
-        workLocation: {
-          address: searchAddress,
-          verifiedAddress: label,
-          latitude: match.latitude,
-          longitude: match.longitude,
-        },
+      setMapAddress(searchAddress);
+      setMapLocation({
+        address: searchAddress,
+        verifiedAddress: label,
+        latitude: match.latitude,
+        longitude: match.longitude,
       });
-      setAddressMessage('Map match saved. The reminder zone is the 100 m circle.');
+      setAddressMessage('Map location found. Automatic work tracking remains tied to your assigned office.');
     } catch {
       setAddressMessage('Address search is unavailable. Check your connection and Location permission.');
     } finally {
       setSearching(false);
     }
-  }, [assignedWorkPlace.address, requestLocation, updateSettings]);
+  }, [mapAddress]);
 
   useEffect(() => {
-    if (settings.workLocation && addressesMatch(settings.workLocation.address, assignedWorkPlace.address)) return;
-    if (initializedOfficeAddress.current === assignedWorkPlace.address) return;
-    initializedOfficeAddress.current = assignedWorkPlace.address;
-    void Promise.resolve().then(() => findAddress(assignedWorkPlace.address));
-  }, [assignedWorkPlace.address, findAddress, settings.workLocation]);
+    if (!followCurrentLocation || !coordinates) return;
+    const address = locationAddress || locationLabel || 'Current location';
+    void Promise.resolve().then(() => {
+      setMapAddress(address);
+      setMapLocation({ address, verifiedAddress: locationLabel && locationAddress ? `${locationLabel} • ${locationAddress}` : address, latitude: coordinates.latitude, longitude: coordinates.longitude });
+    });
+  }, [coordinates, followCurrentLocation, locationAddress, locationLabel]);
+
+  const refreshMapLocation = async () => {
+    setFollowCurrentLocation(true);
+    setAddressMessage(null);
+    await requestLocation();
+  };
 
   const workLocation = settings.workLocation;
   return (
@@ -201,20 +210,24 @@ export default function WorkScreen() {
 
       <SectionLabel>WORK LOCATION</SectionLabel>
       <Card>
-        <TextInput value={assignedWorkPlace.address} editable={false} placeholder="Assigned work address" style={styles.input} />
-        <PrimaryButton label={searching ? 'Checking address…' : 'Verify assigned location on map'} onPress={() => findAddress(assignedWorkPlace.address)} />
-        <View style={styles.placeChips}><View style={styles.placeChip}><Text style={styles.placeChipText}>Assigned: {assignedWorkPlace.name}</Text></View></View>
+        <View style={styles.addressRow}>
+          <TextInput value={mapAddress} onChangeText={(value) => { setMapAddress(value); setFollowCurrentLocation(false); }} placeholder="Enter an address to check" autoCapitalize="words" returnKeyType="search" onSubmitEditing={() => findAddress()} style={[styles.input, styles.addressInput]} />
+          <Pressable disabled={locationRefreshing} onPress={() => { void refreshMapLocation(); }} style={({ pressed }) => [styles.mapRefreshButton, pressed && styles.pressed]}><Text style={styles.mapRefreshText}>{locationRefreshing ? '…' : '↻'}</Text></Pressable>
+        </View>
+        <PrimaryButton label={searching ? 'Checking address…' : 'Show location on map'} onPress={() => findAddress()} />
+        <View style={styles.placeChips}>{knownPlaces.map((place) => <Pressable key={place.name} onPress={() => { setMapAddress(place.address); void findAddress(place.address); }} style={styles.placeChip}><Text style={styles.placeChipText}>{place.name}</Text></Pressable>)}</View>
         {addressMessage ? <Text style={styles.message}>{addressMessage}</Text> : null}
-        {workLocation ? (
+        {mapLocation ? (
           <>
-            <Text style={styles.verified}>✓ {workLocation.verifiedAddress}</Text>
-            <WorkMap latitude={workLocation.latitude} longitude={workLocation.longitude} radius={settings.workRadiusMeters} address={workLocation.verifiedAddress} />
+            <Text style={styles.verified}>{followCurrentLocation ? '⌖ Current location' : '✓ Map preview'} • {mapLocation.verifiedAddress}</Text>
+            <WorkMap latitude={mapLocation.latitude} longitude={mapLocation.longitude} address={mapLocation.verifiedAddress} />
             <View style={styles.zoneRow}>
-              <Text style={styles.zone}>{insideWorkRadius ? 'Inside 100 m zone' : '100 m arrival zone active'}</Text>
-              <Pressable onPress={() => Linking.openURL(`https://www.google.com/maps/search/?api=1&query=${workLocation.latitude},${workLocation.longitude}`)}><Text style={styles.mapLink}>Open Google Maps</Text></Pressable>
+              <Text style={styles.zone}>{followCurrentLocation ? 'Your refreshed phone location' : 'Viewing searched location'}</Text>
+              <Pressable onPress={() => Linking.openURL(`https://www.google.com/maps/search/?api=1&query=${mapLocation.latitude},${mapLocation.longitude}`)}><Text style={styles.mapLink}>Open Google Maps</Text></Pressable>
             </View>
           </>
         ) : null}
+        {workLocation ? <View style={styles.assignedZone}><Text style={styles.assignedZoneLabel}>AUTOMATIC WORK ZONE</Text><Text style={styles.assignedZoneName}>{assignedWorkPlace.name} • {assignedWorkPlace.address}</Text><Text style={styles.assignedZoneStatus}>{insideWorkRadius ? `Inside ${settings.workRadiusMeters} m zone` : `${settings.workRadiusMeters} m arrival zone active`}</Text></View> : null}
         <View style={styles.switchRow}><Text style={styles.switchLabel}>Sound</Text><Switch value={settings.sound} onValueChange={(sound) => updateSettings({ sound })} trackColor={toggleColor} /></View>
         <View style={styles.switchRow}><Text style={styles.switchLabel}>Vibrate</Text><Switch value={settings.vibrate} onValueChange={(vibrate) => updateSettings({ vibrate })} trackColor={toggleColor} /></View>
         <View style={styles.switchRow}><View style={styles.switchCopy}><Text style={styles.switchLabel}>Automatic clock in/out</Text><Text style={styles.switchNote}>Uses the {settings.workRadiusMeters} m office zone</Text></View><Switch value={settings.autoWorkTracking} onValueChange={(autoWorkTracking) => updateSettings({ autoWorkTracking })} trackColor={toggleColor} /></View>
@@ -285,6 +298,10 @@ const styles = StyleSheet.create({
   clockButtonText: { color: '#fff', fontSize: 11, fontWeight: '800' },
   pressed: { opacity: 0.7 },
   input: { minHeight: 48, borderColor: colors.line, borderWidth: 1, borderRadius: 12, paddingHorizontal: 14, color: colors.ink, backgroundColor: '#FBFBF8', fontSize: 15 },
+  addressRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  addressInput: { flex: 1 },
+  mapRefreshButton: { width: 44, height: 44, borderRadius: 22, backgroundColor: colors.sagePale, alignItems: 'center', justifyContent: 'center' },
+  mapRefreshText: { color: colors.sageDark, fontSize: 22, fontWeight: '900' },
   message: { color: colors.secondary, fontSize: 12, lineHeight: 18 },
   placeChips: { flexDirection: 'row', flexWrap: 'wrap', gap: 7 },
   placeChip: { backgroundColor: colors.sagePale, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 7 },
@@ -293,6 +310,10 @@ const styles = StyleSheet.create({
   zoneRow: { flexDirection: 'row', justifyContent: 'space-between', gap: 10 },
   zone: { color: colors.teal, fontWeight: '700', fontSize: 12 },
   mapLink: { color: colors.sageDark, fontWeight: '800', fontSize: 12 },
+  assignedZone: { borderRadius: 12, backgroundColor: '#F3F6F2', borderColor: colors.line, borderWidth: 1, paddingHorizontal: 12, paddingVertical: 10 },
+  assignedZoneLabel: { color: colors.secondary, fontSize: 9, fontWeight: '900', letterSpacing: 0.8 },
+  assignedZoneName: { color: colors.ink, fontSize: 12, fontWeight: '800', marginTop: 3 },
+  assignedZoneStatus: { color: colors.teal, fontSize: 11, fontWeight: '700', marginTop: 3 },
   switchRow: { minHeight: 48, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', borderTopColor: colors.line, borderTopWidth: StyleSheet.hairlineWidth },
   switchCopy: { flex: 1, paddingRight: 12 },
   switchLabel: { color: colors.ink, fontSize: 15, fontWeight: '600' },

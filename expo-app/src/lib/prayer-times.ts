@@ -48,6 +48,25 @@ export function getNextPrayer(
   return calculatePrayerTimes(latitude, longitude, settings, tomorrow).find((item) => item.name === 'Fajr');
 }
 
+export function getUpcomingPrayerItems(
+  today: PrayerTimeItem[],
+  latitude: number,
+  longitude: number,
+  settings: AppSettings,
+  now = new Date(),
+): PrayerTimeItem[] {
+  const tomorrow = new Date(now);
+  tomorrow.setDate(tomorrow.getDate() + 1);
+  const candidates = [...today, ...calculatePrayerTimes(latitude, longitude, settings, tomorrow)]
+    .sort((left, right) => left.date.getTime() - right.date.getTime());
+  const first = candidates.find((item) => item.name !== 'Sunrise' && item.date > now);
+  if (!first) return [];
+  const second = first.name === 'Fajr'
+    ? candidates.find((item) => item.name === 'Sunrise' && item.date > first.date)
+    : candidates.find((item) => item.name !== 'Sunrise' && item.date > first.date);
+  return second ? [first, second] : [first];
+}
+
 export function formatTime(date: Date): string {
   return new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit', hour12: true }).format(date);
 }

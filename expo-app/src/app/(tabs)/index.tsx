@@ -5,7 +5,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Card, EmptyLocation, Screen, SectionLabel } from '@/components/primitives';
 import { useApp } from '@/context/app-provider';
 import { findNearbyMasjids } from '@/lib/nearby-masjids';
-import { formatTime, getNextPrayer } from '@/lib/prayer-times';
+import { formatTime, getUpcomingPrayerItems } from '@/lib/prayer-times';
 import { colors, spacing } from '@/theme';
 import { MasjidLocation } from '@/types';
 
@@ -56,10 +56,10 @@ export default function PrayerScreen() {
     locationRefreshing,
     masjidJumuahTimes,
     masjidTimesStatus,
-    nextPrayer,
     prayerTimes,
     refreshPrayerData,
     settings,
+    upcomingPrayers,
     updateSettings,
   } = useApp();
   const [nearbyMasjids, setNearbyMasjids] = useState<MasjidLocation[]>(settings.selectedMasjid ? [settings.selectedMasjid] : []);
@@ -75,9 +75,10 @@ export default function PrayerScreen() {
   const prayerCoordinates = settings.prayerSource === 'NearestMasjid' && settings.selectedMasjid
     ? settings.selectedMasjid
     : coordinates;
-  const liveNextPrayer = prayerCoordinates
-    ? getNextPrayer(prayerTimes, prayerCoordinates.latitude, prayerCoordinates.longitude, settings, now)
-    : nextPrayer;
+  const liveUpcomingPrayers = prayerCoordinates
+    ? getUpcomingPrayerItems(prayerTimes, prayerCoordinates.latitude, prayerCoordinates.longitude, settings, now)
+    : upcomingPrayers;
+  const liveNextPrayer = liveUpcomingPrayers[0];
 
   const loadNearbyMasjids = useCallback(async (autoSelect: boolean) => {
     if (!coordinates) return;
@@ -122,7 +123,7 @@ export default function PrayerScreen() {
   };
 
   return (
-    <Screen title="Prayer Times">
+    <Screen title="Prayer Times" showPrayerStrip={false}>
       <Pressable onPress={() => router.push('/prayer-tracking')} style={({ pressed }) => [styles.trackingButton, pressed && styles.pressed]}>
         <View><Text style={styles.trackingTitle}>Prayer Tracking</Text><Text style={styles.trackingSubtitle}>Record today or choose another date</Text></View>
         <Text style={styles.trackingArrow}>›</Text>
@@ -185,9 +186,15 @@ export default function PrayerScreen() {
           <Card style={styles.hero}>
             <View style={styles.heroContentRow}>
               <View style={styles.nextPrayerCopy}>
-                <Text style={styles.eyebrow}>NEXT PRAYER</Text>
-                <Text style={styles.nextName}>{liveNextPrayer?.name ?? '—'}</Text>
-                <Text style={styles.nextTime}>{liveNextPrayer ? formatTime(liveNextPrayer.date) : '—'}</Text>
+                <Text style={styles.eyebrow}>UPCOMING PRAYERS</Text>
+                <View style={styles.upcomingHeroRow}>
+                  {[liveUpcomingPrayers[0], liveUpcomingPrayers[1]].map((prayer, index) => (
+                    <View key={prayer ? `${prayer.name}-${prayer.date.toISOString()}` : `empty-${index}`} style={[styles.upcomingHeroItem, index === 1 && styles.upcomingHeroItemSecond]}>
+                      <Text numberOfLines={1} style={styles.nextName}>{prayer ? prayer.name === 'Dhuhr' && prayer.date.getDay() === 5 ? 'Jumuah' : prayer.name : '—'}</Text>
+                      <Text style={styles.nextTime}>{prayer ? formatTime(prayer.date) : '—'}</Text>
+                    </View>
+                  ))}
+                </View>
                 <View style={styles.countdownBlock}>
                   <Text style={styles.countdownLabel}>TIME TO NEXT PRAYER</Text>
                   <Text style={styles.countdown}>{countdownText(liveNextPrayer?.date, now)}</Text>
@@ -287,8 +294,11 @@ const styles = StyleSheet.create({
   temperature: { color: '#fff', fontSize: 20, fontWeight: '900' },
   temperatureLabel: { color: '#BFD3C3', fontSize: 8, fontWeight: '900', letterSpacing: 1, marginTop: 1 },
   nextPrayerCopy: { flex: 1, paddingRight: 14 },
-  nextName: { color: '#fff', fontSize: 34, fontFamily: 'Georgia', marginTop: spacing.xs },
-  nextTime: { color: '#D8E5D8', fontSize: 24, fontWeight: '700', marginTop: 2 },
+  upcomingHeroRow: { flexDirection: 'row', alignItems: 'stretch', marginTop: spacing.xs },
+  upcomingHeroItem: { flex: 1, minWidth: 0, paddingRight: 8 },
+  upcomingHeroItemSecond: { borderLeftColor: 'rgba(255,255,255,0.18)', borderLeftWidth: StyleSheet.hairlineWidth, paddingLeft: 10, paddingRight: 0 },
+  nextName: { color: '#fff', fontSize: 25, fontFamily: 'Georgia' },
+  nextTime: { color: '#D8E5D8', fontSize: 19, fontWeight: '700', marginTop: 2 },
   countdownBlock: { alignItems: 'flex-start', marginTop: 9 },
   countdown: { color: '#fff', fontSize: 23, fontWeight: '900', fontVariant: ['tabular-nums'], marginTop: 3 },
   countdownLabel: { color: '#E4EEE6', fontSize: 9, fontWeight: '900', letterSpacing: 0.45 },

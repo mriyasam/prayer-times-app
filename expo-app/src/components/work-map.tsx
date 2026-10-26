@@ -5,14 +5,14 @@ import { colors } from '@/theme';
 type Props = {
   latitude: number;
   longitude: number;
-  radius: number;
+  radius?: number;
   address: string;
 };
 
 export function WorkMap({ radius, address }: Props) {
   return (
     <View style={styles.frame}>
-      <Text style={styles.title}>{radius} m work zone</Text>
+      <Text style={styles.title}>{radius ? `${radius} m work zone` : 'Location preview'}</Text>
       <Text style={styles.address}>{address}</Text>
     </View>
   );

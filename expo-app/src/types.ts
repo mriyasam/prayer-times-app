@@ -50,6 +50,7 @@ export type AppSettings = {
   selectedMasjid: MasjidLocation | null;
   jumuahTimes: number[];
   prayerAdhans: Record<AdhanPrayerName, PrayerAdhanSetting>;
+  prayerReminderMinutes: number;
   workReminders: boolean;
   autoWorkTracking: boolean;
   sound: boolean;
