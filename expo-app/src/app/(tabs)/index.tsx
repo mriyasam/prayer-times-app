@@ -20,7 +20,7 @@ export default function PrayerScreen() {
 
   return (
     <Screen title="Prayer Times">
-      <Pressable onPress={() => router.push('/(tabs)/tracking')} style={({ pressed }) => [styles.trackingButton, pressed && styles.pressed]}>
+      <Pressable onPress={() => router.push('/prayer-tracking')} style={({ pressed }) => [styles.trackingButton, pressed && styles.pressed]}>
         <View><Text style={styles.trackingTitle}>Prayer Tracking</Text><Text style={styles.trackingSubtitle}>Record today or choose another date</Text></View>
         <Text style={styles.trackingArrow}>›</Text>
       </Pressable>

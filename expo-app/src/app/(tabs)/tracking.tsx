@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { router } from 'expo-router';
 import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { Card, PrimaryButton, Screen } from '@/components/primitives';
@@ -85,6 +86,7 @@ export default function TrackingScreen() {
   const dateLabel = selectedDate.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' });
   return (
     <Screen title="Prayer Tracking">
+      <Pressable onPress={() => router.back()} style={styles.backButton}><Text style={styles.backText}>‹  Back to Prayer Times</Text></Pressable>
       <Card style={styles.datePicker}>
         <Pressable onPress={() => selectDate(changeDay(selectedDate, -1))} style={styles.dateArrow}><Text style={styles.arrowText}>‹</Text></Pressable>
         <Pressable onPress={() => setCalendarOpen(true)} style={styles.dateButton}>
@@ -117,6 +119,8 @@ export default function TrackingScreen() {
 }
 
 const styles = StyleSheet.create({
+  backButton: { alignSelf: 'flex-start', backgroundColor: colors.sagePale, borderRadius: 999, paddingHorizontal: 13, paddingVertical: 9 },
+  backText: { color: colors.sageDark, fontSize: 13, fontWeight: '800' },
   datePicker: { flexDirection: 'row', alignItems: 'center', padding: 10 },
   dateButton: { flex: 1, alignItems: 'center', paddingVertical: 4 },
   dateArrow: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center', borderRadius: 22, backgroundColor: colors.sagePale },
