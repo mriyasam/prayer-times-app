@@ -1,11 +1,11 @@
 export type KnownPlace = { name: string; address: string };
 
 export const knownPlaces: KnownPlace[] = [
-  { name: 'Home', address: '5016 4 Ave SW, Edmonton, AB' },
-  { name: 'BCS Office', address: '4525 101 St NW, Edmonton, AB' },
-  { name: 'MCE Childcare', address: '10721 86 Ave NW, Edmonton, AB' },
-  { name: 'EDFW School', address: '2410 17 St NW, Edmonton, AB' },
-  { name: 'TD Baker School', address: '1750 Mill Woods Rd E, Edmonton, AB' },
+  { name: 'Home', address: '5016 4 Ave SW, Edmonton, AB T6X 1V3' },
+  { name: 'BCS Office', address: '4525 101 St NW, Edmonton, AB T6E 5C6' },
+  { name: 'MCE Childcare', address: '10721 86 Ave NW, Edmonton, AB T6E 2M8' },
+  { name: 'EDFW School', address: '2410 17 St NW, Edmonton, AB T6T 0X1' },
+  { name: 'TD Baker School', address: '1750 Mill Woods Rd E, Edmonton, AB T6L 5C5' },
 ];
 
 export function assignedWorkPlaceForEmail(email: string | null): KnownPlace {

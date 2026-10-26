@@ -537,8 +537,8 @@ export function AppProvider({ children }: PropsWithChildren) {
     const street = [place.streetNumber, place.street ?? place.name].filter(Boolean).join(' ');
     const city = place.city ?? place.subregion ?? place.district ?? place.region ?? 'Current location';
     return {
-      label: [street, place.city, place.region].filter(Boolean).join(', ') || 'Current location',
-      address: '',
+      label: street || city,
+      address: [street, place.city, place.region, place.postalCode].filter(Boolean).join(', '),
       city,
     };
   }, []);

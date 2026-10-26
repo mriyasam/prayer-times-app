@@ -124,45 +124,54 @@ export default function PrayerScreen() {
 
   return (
     <Screen title="Prayer Times" showPrayerStrip={false}>
-      <Pressable onPress={() => router.push('/prayer-tracking')} style={({ pressed }) => [styles.trackingButton, pressed && styles.pressed]}>
-        <View><Text style={styles.trackingTitle}>Prayer Tracking</Text><Text style={styles.trackingSubtitle}>Record today or choose another date</Text></View>
-        <Text style={styles.trackingArrow}>›</Text>
-      </Pressable>
       {!coordinates ? (
-        <EmptyLocation purpose="For accurate prayer times and Qibla direction." error={locationError} onPress={refreshPrayerData} />
+        <>
+          <Pressable onPress={() => router.push('/prayer-tracking')} style={({ pressed }) => [styles.trackingButton, styles.trackingButtonWide, pressed && styles.pressed]}>
+            <View><Text style={styles.trackingTitle}>Prayer Tracking</Text><Text style={styles.trackingSubtitle}>Record your prayer</Text></View>
+            <Text style={styles.trackingArrow}>›</Text>
+          </Pressable>
+          <EmptyLocation purpose="For accurate prayer times and Qibla direction." error={locationError} onPress={refreshPrayerData} />
+        </>
       ) : (
         <>
-          <View style={styles.locationBar}>
-            <View style={styles.locationCopy}>
-              <Text style={styles.locationLabel}>⌖  {locationLabel}</Text>
-              {locationAddress ? <Text style={styles.locationAddress}>{locationAddress}</Text> : cityName && cityName !== locationLabel ? <Text style={styles.locationCity}>{cityName}</Text> : null}
-            </View>
-            <Pressable disabled={locationRefreshing} onPress={() => { void refreshPrayerData(); }} style={({ pressed }) => [styles.refreshButton, pressed && styles.pressed, locationRefreshing && styles.refreshDisabled]}>
-              <Text style={styles.refreshText}>{locationRefreshing ? 'Refreshing…' : '↻  Refresh'}</Text>
+          <View style={styles.topUtilityRow}>
+            <Pressable onPress={() => router.push('/prayer-tracking')} style={({ pressed }) => [styles.trackingButton, pressed && styles.pressed]}>
+              <View style={styles.trackingCopy}><Text numberOfLines={1} style={styles.trackingTitle}>Prayer Tracking</Text><Text style={styles.trackingSubtitle}>Record your prayer</Text></View>
+              <Text style={styles.trackingArrow}>›</Text>
             </Pressable>
+            <View style={styles.locationBar}>
+              <View style={styles.locationCopy}>
+                <Text numberOfLines={1} style={styles.locationLabel}>⌖  {locationLabel}</Text>
+                {locationAddress ? <Text style={styles.locationAddress}>{locationAddress}</Text> : cityName && cityName !== locationLabel ? <Text style={styles.locationCity}>{cityName}</Text> : null}
+              </View>
+              <Pressable disabled={locationRefreshing} onPress={() => { void refreshPrayerData(); }} hitSlop={8} style={({ pressed }) => [styles.refreshButton, pressed && styles.pressed, locationRefreshing && styles.refreshDisabled]}>
+                <Text style={styles.refreshText}>{locationRefreshing ? '…' : '↻'}</Text>
+              </Pressable>
+            </View>
           </View>
           <SectionLabel>PRAYER TIME SOURCE</SectionLabel>
-          <View style={styles.methodRow}>
-            <Pressable onPress={() => updateSettings({ prayerSource: 'ISNA' })} style={[styles.method, settings.prayerSource === 'ISNA' && styles.methodSelected]}>
-              <Text style={[styles.methodText, settings.prayerSource === 'ISNA' && styles.methodTextSelected]}>ISNA</Text>
-            </Pressable>
-            <Pressable
-              onPress={toggleMasjidPicker}
-              style={[styles.method, settings.prayerSource === 'NearestMasjid' && styles.methodSelected]}
-            >
-              <Text style={[styles.methodText, settings.prayerSource === 'NearestMasjid' && styles.methodTextSelected]}>{masjidLoading ? 'Finding…' : `Nearest Masjid ${settings.prayerSource === 'NearestMasjid' ? masjidPickerExpanded ? '⌃' : '⌄' : ''}`}</Text>
-            </Pressable>
+          <View style={styles.sourceCompactRow}>
+            <View style={styles.methodRow}>
+              <Pressable onPress={() => updateSettings({ prayerSource: 'ISNA' })} style={[styles.method, settings.prayerSource === 'ISNA' && styles.methodSelected]}>
+                <Text style={[styles.methodText, settings.prayerSource === 'ISNA' && styles.methodTextSelected]}>ISNA</Text>
+              </Pressable>
+              <Pressable
+                onPress={toggleMasjidPicker}
+                style={[styles.method, settings.prayerSource === 'NearestMasjid' && styles.methodSelected]}
+              >
+                <Text numberOfLines={1} style={[styles.methodText, settings.prayerSource === 'NearestMasjid' && styles.methodTextSelected]}>{masjidLoading ? 'Finding…' : `Nearest Masjid ${settings.prayerSource === 'NearestMasjid' ? masjidPickerExpanded ? '⌃' : '⌄' : ''}`}</Text>
+              </Pressable>
+            </View>
+            {settings.prayerSource === 'NearestMasjid' && settings.selectedMasjid && !masjidPickerExpanded ? (
+              <Pressable onPress={toggleMasjidPicker} style={styles.selectedMasjidSummary}>
+                <View style={styles.masjidText}>
+                  <Text numberOfLines={1} style={styles.masjidName}>{settings.selectedMasjid.name}</Text>
+                  <Text style={styles.masjidMeta}>{formatDistance(settings.selectedMasjid.distanceMeters)} away</Text>
+                </View>
+                <Text style={styles.expandHint}>›</Text>
+              </Pressable>
+            ) : null}
           </View>
-          {settings.prayerSource === 'NearestMasjid' && settings.selectedMasjid && !masjidPickerExpanded ? (
-            <Pressable onPress={toggleMasjidPicker} style={styles.selectedMasjidSummary}>
-              <View style={styles.masjidText}>
-                <Text style={styles.selectedMasjidLabel}>USING NEAREST MASJID</Text>
-                <Text style={styles.masjidName}>{settings.selectedMasjid.name}</Text>
-                <Text style={styles.masjidMeta}>{formatDistance(settings.selectedMasjid.distanceMeters)} away</Text>
-              </View>
-              <Text style={styles.expandHint}>Change  ›</Text>
-            </Pressable>
-          ) : null}
           {settings.prayerSource === 'NearestMasjid' && masjidPickerExpanded ? (
             <Card style={styles.masjidCard}>
               <Text style={styles.masjidHeading}>NEARBY MASJIDS</Text>
@@ -213,20 +222,28 @@ export default function PrayerScreen() {
               <Text style={styles.gregorianDate}>{gregorianDate}</Text>
             </View>
           </Card>
-          <SectionLabel>TODAY</SectionLabel>
-          <Card style={styles.listCard}>
-            {prayerTimes.map((prayer, index) => (
-              <View key={prayer.name} style={[styles.row, index < prayerTimes.length - 1 && styles.divider]}>
-                <View>
-                  <Text style={styles.prayerName}>{friday && prayer.name === 'Dhuhr' ? 'Jumuah' : prayer.name}</Text>
-                  {friday && prayer.name === 'Dhuhr' && jumuahTimes.length ? <Text style={styles.jumuahTimes}>{jumuahTimes.map(clockText).join('  |  ')}</Text> : null}
-                  {!(friday && prayer.name === 'Dhuhr') && prayer.jamaatDate ? <Text style={styles.jumuahTimes}>Jamaat {formatTime(prayer.jamaatDate)}</Text> : null}
+          <View style={styles.todayHeadingRow}>
+            <SectionLabel>TODAY</SectionLabel>
+            <Text style={styles.todayHint}>Prayer · Iqama</Text>
+          </View>
+          <View style={styles.prayerGrid}>
+            {prayerTimes.map((prayer) => {
+              const isJumuah = friday && prayer.name === 'Dhuhr';
+              const iqama = isJumuah && jumuahTimes.length
+                ? jumuahTimes.map(clockText).join(' | ')
+                : prayer.jamaatDate ? formatTime(prayer.jamaatDate) : null;
+              return (
+                <View key={prayer.name} style={styles.prayerTile}>
+                  <Text numberOfLines={1} style={styles.prayerName}>{isJumuah ? 'Jumuah' : prayer.name}</Text>
+                  <Text numberOfLines={1} adjustsFontSizeToFit style={styles.time}>{formatTime(prayer.date)}</Text>
+                  <Text numberOfLines={1} adjustsFontSizeToFit style={[styles.iqamaTime, !iqama && styles.iqamaMuted]}>
+                    {prayer.name === 'Sunrise' ? 'Sunrise' : `Iqama ${iqama ?? '—'}`}
+                  </Text>
                 </View>
-                <Text style={styles.time}>{friday && prayer.name === 'Dhuhr' && jumuahTimes.length ? 'Jamaat' : formatTime(prayer.date)}</Text>
-              </View>
-            ))}
-          </Card>
-          {friday && !jumuahTimes.length ? <Text style={styles.note}>Add your masjid’s Jumuah jamaat times in Settings.</Text> : null}
+              );
+            })}
+          </View>
+          {friday && !jumuahTimes.length ? <Text style={styles.note}>Add your masjid’s Jumuah Iqama times in Settings.</Text> : null}
           <Text style={styles.note}>{sourceNote(settings.selectedMasjid, settings.prayerSource, masjidTimesStatus)} Shafi’e/Hanafi Asr stays controlled in Settings.</Text>
         </>
       )}
@@ -253,27 +270,30 @@ function sourceNote(
 }
 
 const styles = StyleSheet.create({
-  trackingButton: { minHeight: 68, borderRadius: 17, backgroundColor: colors.sagePale, paddingHorizontal: 18, paddingVertical: 13, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  trackingTitle: { color: colors.sageDark, fontSize: 17, fontWeight: '800' },
-  trackingSubtitle: { color: colors.secondary, fontSize: 12, marginTop: 3 },
-  trackingArrow: { color: colors.sageDark, fontSize: 30, lineHeight: 32 },
+  topUtilityRow: { minHeight: 78, flexDirection: 'row', alignItems: 'stretch', gap: 8 },
+  trackingButton: { width: '39%', borderRadius: 15, backgroundColor: colors.sagePale, paddingHorizontal: 12, paddingVertical: 10, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  trackingButtonWide: { width: '100%', minHeight: 62 },
+  trackingCopy: { flex: 1, minWidth: 0 },
+  trackingTitle: { color: colors.sageDark, fontSize: 14, fontWeight: '800' },
+  trackingSubtitle: { color: colors.secondary, fontSize: 11, lineHeight: 14, marginTop: 2 },
+  trackingArrow: { color: colors.sageDark, fontSize: 25, lineHeight: 28 },
   pressed: { opacity: 0.74 },
-  locationBar: { minHeight: 60, flexDirection: 'row', alignItems: 'center', gap: 12, borderRadius: 15, backgroundColor: colors.card, borderColor: colors.line, borderWidth: StyleSheet.hairlineWidth, paddingHorizontal: 14, paddingVertical: 9, marginTop: -6 },
+  locationBar: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 5, borderRadius: 15, backgroundColor: colors.card, borderColor: colors.line, borderWidth: StyleSheet.hairlineWidth, paddingLeft: 11, paddingRight: 7, paddingVertical: 8 },
   locationCopy: { flex: 1 },
-  locationLabel: { color: colors.ink, fontSize: 14, fontWeight: '800' },
-  locationAddress: { color: colors.secondary, fontSize: 11, lineHeight: 15, marginTop: 3 },
-  locationCity: { color: colors.secondary, fontSize: 11, marginTop: 3 },
-  refreshButton: { borderRadius: 999, backgroundColor: colors.sagePale, paddingHorizontal: 12, paddingVertical: 9 },
+  locationLabel: { color: colors.ink, fontSize: 13, fontWeight: '800' },
+  locationAddress: { color: colors.secondary, fontSize: 11, lineHeight: 14, marginTop: 2 },
+  locationCity: { color: colors.secondary, fontSize: 11, lineHeight: 14, marginTop: 2 },
+  refreshButton: { width: 28, height: 28, borderRadius: 14, backgroundColor: colors.sagePale, alignItems: 'center', justifyContent: 'center' },
   refreshDisabled: { opacity: 0.55 },
-  refreshText: { color: colors.sageDark, fontSize: 11, fontWeight: '800' },
-  methodRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  method: { borderColor: colors.line, borderWidth: 1, borderRadius: 999, paddingHorizontal: 12, paddingVertical: 9, backgroundColor: colors.card },
+  refreshText: { color: colors.sageDark, fontSize: 17, lineHeight: 18, fontWeight: '800' },
+  sourceCompactRow: { flexDirection: 'row', alignItems: 'stretch', gap: 8 },
+  methodRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  method: { borderColor: colors.line, borderWidth: 1, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 8, backgroundColor: colors.card },
   methodSelected: { backgroundColor: colors.sage, borderColor: colors.sage },
   methodText: { color: colors.secondary, fontSize: 12, fontWeight: '700' },
   methodTextSelected: { color: '#fff' },
-  selectedMasjidSummary: { minHeight: 62, borderRadius: 14, backgroundColor: colors.sagePale, paddingHorizontal: 15, paddingVertical: 10, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  selectedMasjidLabel: { color: colors.sageDark, fontSize: 9, fontWeight: '900', letterSpacing: 0.9, marginBottom: 3 },
-  expandHint: { color: colors.sageDark, fontSize: 12, fontWeight: '800' },
+  selectedMasjidSummary: { flex: 1, minWidth: 0, borderRadius: 12, backgroundColor: colors.sagePale, paddingHorizontal: 10, paddingVertical: 6, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  expandHint: { color: colors.sageDark, fontSize: 20, lineHeight: 22, fontWeight: '800' },
   masjidCard: { paddingVertical: 6 },
   masjidHeading: { color: colors.secondary, fontSize: 11, fontWeight: '800', letterSpacing: 1.1, marginBottom: 2 },
   masjidRow: { minHeight: 62, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 8 },
@@ -305,11 +325,14 @@ const styles = StyleSheet.create({
   dateBlock: { borderTopColor: 'rgba(255,255,255,0.18)', borderTopWidth: StyleSheet.hairlineWidth, paddingTop: 11, marginTop: 7, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
   gregorianDate: { flex: 1, color: '#F4F7F4', fontSize: 12, fontWeight: '700', textAlign: 'right' },
   hijriDate: { flex: 1, color: '#CFE0D2', fontSize: 12, fontWeight: '600' },
-  listCard: { paddingVertical: 4, gap: 0 },
-  row: { minHeight: 56, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   divider: { borderBottomColor: colors.line, borderBottomWidth: StyleSheet.hairlineWidth },
-  prayerName: { color: colors.ink, fontSize: 17, fontWeight: '600' },
-  jumuahTimes: { color: colors.sageDark, fontSize: 12, fontWeight: '700', marginTop: 3 },
-  time: { color: colors.secondary, fontSize: 17, fontVariant: ['tabular-nums'] },
+  todayHeadingRow: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between' },
+  todayHint: { color: colors.secondary, fontSize: 10, fontWeight: '700' },
+  prayerGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 7 },
+  prayerTile: { width: '31.9%', minHeight: 74, borderRadius: 14, backgroundColor: colors.card, borderColor: colors.line, borderWidth: StyleSheet.hairlineWidth, paddingHorizontal: 9, paddingVertical: 8, justifyContent: 'center', shadowColor: '#000', shadowOpacity: 0.025, shadowRadius: 8, shadowOffset: { width: 0, height: 3 } },
+  prayerName: { color: colors.secondary, fontSize: 11, fontWeight: '800' },
+  time: { color: colors.ink, fontSize: 17, lineHeight: 22, fontWeight: '800', fontVariant: ['tabular-nums'] },
+  iqamaTime: { color: colors.sageDark, fontSize: 9, lineHeight: 13, fontWeight: '700', fontVariant: ['tabular-nums'] },
+  iqamaMuted: { color: colors.secondary, fontWeight: '600' },
   note: { color: colors.secondary, fontSize: 12, lineHeight: 18, paddingHorizontal: spacing.xs },
 });
