@@ -1,9 +1,9 @@
 import * as Location from 'expo-location';
 import { useMemo, useState } from 'react';
 import { Linking, Pressable, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
-import MapView, { Circle, Marker } from 'react-native-maps';
 
 import { Card, PrimaryButton, Screen, SectionLabel } from '@/components/primitives';
+import { WorkMap } from '../../components/work-map';
 import { useApp } from '@/context/app-provider';
 import { colors } from '@/theme';
 
@@ -118,16 +118,7 @@ export default function WorkScreen() {
         {workLocation ? (
           <>
             <Text style={styles.verified}>✓ {workLocation.verifiedAddress}</Text>
-            <View style={styles.mapFrame}>
-              <MapView
-                style={StyleSheet.absoluteFill}
-                region={{ latitude: workLocation.latitude, longitude: workLocation.longitude, latitudeDelta: 0.004, longitudeDelta: 0.004 }}
-                scrollEnabled={false}
-                zoomEnabled={false}>
-                <Marker coordinate={workLocation} title="Work" description={workLocation.verifiedAddress} />
-                <Circle center={workLocation} radius={settings.workRadiusMeters} fillColor="rgba(13,156,146,0.18)" strokeColor={colors.teal} strokeWidth={2} />
-              </MapView>
-            </View>
+            <WorkMap latitude={workLocation.latitude} longitude={workLocation.longitude} radius={settings.workRadiusMeters} address={workLocation.verifiedAddress} />
             <View style={styles.zoneRow}>
               <Text style={styles.zone}>{insideWorkRadius ? 'Inside 100 m zone' : '100 m arrival zone active'}</Text>
               <Pressable onPress={() => Linking.openURL(`https://www.google.com/maps/search/?api=1&query=${workLocation.latitude},${workLocation.longitude}`)}><Text style={styles.mapLink}>Open Google Maps</Text></Pressable>
@@ -176,7 +167,6 @@ const styles = StyleSheet.create({
   input: { minHeight: 48, borderColor: colors.line, borderWidth: 1, borderRadius: 12, paddingHorizontal: 14, color: colors.ink, backgroundColor: '#FBFBF8', fontSize: 15 },
   message: { color: colors.secondary, fontSize: 12, lineHeight: 18 },
   verified: { color: colors.sageDark, fontSize: 13, fontWeight: '700', lineHeight: 18 },
-  mapFrame: { height: 220, overflow: 'hidden', borderRadius: 14, borderColor: colors.line, borderWidth: 1 },
   zoneRow: { flexDirection: 'row', justifyContent: 'space-between', gap: 10 },
   zone: { color: colors.teal, fontWeight: '700', fontSize: 12 },
   mapLink: { color: colors.sageDark, fontWeight: '800', fontSize: 12 },
