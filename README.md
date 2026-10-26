@@ -1,6 +1,27 @@
 # Darul Ilm for iPhone
 
-Native SwiftUI starter for prayer times, prayer tracking, Qibla, work timesheets, reminders, and a home-screen prayer widget.
+Prayer times, prayer tracking, Qibla, and work timesheets for iPhone. The active zero-cost version lives in `expo-app/` and runs in Expo Go. A native SwiftUI/WidgetKit prototype is preserved at the repository root for possible future App Store work.
+
+## Test free on an iPhone with Expo Go
+
+1. Install **Expo Go** from the iPhone App Store.
+2. Put the iPhone and development computer on the same Wi-Fi network.
+3. From `expo-app/`, run `npm install` once and then `npx expo start --lan`.
+4. Scan the terminal QR code with the iPhone Camera app and open it in Expo Go.
+5. Allow location access when Darul Ilm asks. Location is used locally for prayer times and Qibla.
+
+Implemented in the Expo version:
+
+- Offline prayer calculations using Muslim World League parameters
+- Shafi and Hanafi Asr selection
+- Live iPhone location and Qibla compass
+- Daily prayer completion tracking stored on the phone
+- Work clock-in/out history stored on the phone
+- Work schedule and preference settings
+
+The development computer must be running Expo while testing through Expo Go. A standalone TestFlight/App Store build requires Apple Developer Program membership.
+
+## Native prototype
 
 ## Requirements
 

@@ -1,0 +1,78 @@
+import { PropsWithChildren, ReactNode } from 'react';
+import { Pressable, ScrollView, StyleProp, StyleSheet, Text, View, ViewStyle } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+
+import { colors, spacing } from '@/theme';
+
+export function Screen({ title, children }: PropsWithChildren<{ title: string }>) {
+  return (
+    <SafeAreaView style={styles.safeArea} edges={['top']}>
+      <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
+        <Text style={styles.pageTitle}>{title}</Text>
+        {children}
+      </ScrollView>
+    </SafeAreaView>
+  );
+}
+
+export function Card({ children, style }: PropsWithChildren<{ style?: StyleProp<ViewStyle> }>) {
+  return <View style={[styles.card, style]}>{children}</View>;
+}
+
+export function SectionLabel({ children }: PropsWithChildren) {
+  return <Text style={styles.sectionLabel}>{children}</Text>;
+}
+
+export function PrimaryButton({ label, icon, onPress }: { label: string; icon?: string; onPress: () => void }) {
+  return (
+    <Pressable onPress={onPress} style={({ pressed }) => [styles.primaryButton, pressed && styles.pressed]}>
+      <Text style={styles.primaryButtonText}>{icon ? `${icon}  ` : ''}{label}</Text>
+    </Pressable>
+  );
+}
+
+export function EmptyLocation({ purpose, error, onPress }: { purpose: string; error?: string | null; onPress: () => void }) {
+  return (
+    <Card>
+      <View style={styles.iconBubble}><Text style={styles.iconText}>⌖</Text></View>
+      <Text style={styles.cardTitle}>Allow location</Text>
+      <Text style={styles.body}>{purpose}</Text>
+      {error ? <Text style={styles.error}>{error}</Text> : null}
+      <PrimaryButton label="Allow access" onPress={onPress} />
+    </Card>
+  );
+}
+
+export function SettingRow({ icon, title, subtitle, trailing }: { icon: string; title: string; subtitle?: string; trailing?: ReactNode }) {
+  return (
+    <View style={styles.settingRow}>
+      <View style={styles.smallIcon}><Text>{icon}</Text></View>
+      <View style={styles.settingCopy}>
+        <Text style={styles.settingTitle}>{title}</Text>
+        {subtitle ? <Text style={styles.settingSubtitle}>{subtitle}</Text> : null}
+      </View>
+      {trailing}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  safeArea: { flex: 1, backgroundColor: colors.canvas },
+  scrollContent: { padding: spacing.md, paddingBottom: 36, gap: spacing.md },
+  pageTitle: { color: colors.ink, fontSize: 38, lineHeight: 44, fontFamily: 'Georgia', marginBottom: 4 },
+  card: { backgroundColor: colors.card, borderColor: colors.line, borderWidth: StyleSheet.hairlineWidth, borderRadius: 18, padding: spacing.lg, gap: spacing.sm, shadowColor: '#000', shadowOpacity: 0.04, shadowRadius: 12, shadowOffset: { width: 0, height: 4 } },
+  cardTitle: { color: colors.ink, fontSize: 22, fontFamily: 'Georgia' },
+  body: { color: colors.secondary, fontSize: 15, lineHeight: 21 },
+  sectionLabel: { color: colors.secondary, fontSize: 12, fontWeight: '700', letterSpacing: 1.2, marginTop: 6 },
+  primaryButton: { backgroundColor: colors.sage, borderRadius: 999, paddingVertical: 14, alignItems: 'center', marginTop: 6 },
+  primaryButtonText: { color: '#fff', fontSize: 16, fontWeight: '700' },
+  pressed: { opacity: 0.78 },
+  iconBubble: { width: 42, height: 42, borderRadius: 12, backgroundColor: colors.sagePale, alignItems: 'center', justifyContent: 'center' },
+  iconText: { color: colors.sageDark, fontSize: 24 },
+  error: { color: colors.danger, fontSize: 13 },
+  settingRow: { minHeight: 58, flexDirection: 'row', alignItems: 'center', gap: 12, borderBottomColor: colors.line, borderBottomWidth: StyleSheet.hairlineWidth },
+  smallIcon: { width: 34, height: 34, borderRadius: 10, backgroundColor: colors.sagePale, alignItems: 'center', justifyContent: 'center' },
+  settingCopy: { flex: 1 },
+  settingTitle: { color: colors.ink, fontSize: 16, fontWeight: '600' },
+  settingSubtitle: { color: colors.secondary, marginTop: 2, fontSize: 13 },
+});

@@ -16,6 +16,12 @@ DarulIlm.xcodeproj/
 # macOS
 .DS_Store
 
+# Expo generated output
+expo-app/node_modules/
+expo-app/.expo/
+expo-app/dist/
+expo-app/dist-test/
+
 # Secrets and local configuration
 .env
 .env.*
