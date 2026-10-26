@@ -111,32 +111,6 @@ export default function SettingsScreen() {
           </View>
         </View>
       )}
-      <SectionLabel>FAVORITE PLACES</SectionLabel>
-      <Card style={styles.favoriteCard}>
-        <Text style={styles.favoriteHelp}>Name and save where you are now. The app will recognize it whenever you are within 100 m.</Text>
-        <View style={styles.favoriteAddRow}>
-          <TextInput
-            value={favoriteName}
-            onChangeText={setFavoriteName}
-            onSubmitEditing={saveFavoritePlace}
-            placeholder="Parents’ home, school…"
-            returnKeyType="done"
-            style={styles.favoriteInput}
-          />
-          <Pressable disabled={!favoriteName.trim() || !coordinates} onPress={saveFavoritePlace} style={[styles.favoriteSave, (!favoriteName.trim() || !coordinates) && styles.disabled]}>
-            <Text style={styles.favoriteSaveText}>Save here</Text>
-          </Pressable>
-        </View>
-        {settings.favoritePlaces.map((place) => (
-          <View key={place.id} style={styles.favoriteRow}>
-            <View style={styles.favoriteCopy}>
-              <Text style={styles.favoriteName}>{place.name}</Text>
-              <Text style={styles.favoriteAddress}>{place.address}</Text>
-            </View>
-            <Pressable hitSlop={8} onPress={() => confirmRemoveFavorite(place.id, place.name)} style={styles.favoriteRemove}><Text style={styles.favoriteRemoveText}>Remove</Text></Pressable>
-          </View>
-        ))}
-      </Card>
       <SectionLabel>PRAYER SETTINGS</SectionLabel>
       <Card style={styles.group}>
         <SettingRow icon="☀" title="Asr method" trailing={<Pressable onPress={() => updateSettings({ madhab: settings.madhab === 'Shafi' ? 'Hanafi' : 'Shafi' })} style={styles.pill}><Text style={styles.pillText}>{settings.madhab === 'Shafi' ? "Shafi’e" : settings.madhab}</Text></Pressable>} />
@@ -190,6 +164,32 @@ export default function SettingsScreen() {
           {settings.jumuahTimes.length ? <Pressable onPress={() => updateSettings({ jumuahTimes: settings.jumuahTimes.slice(0, -1) })} style={styles.linkButton}><Text style={styles.removeText}>Remove last</Text></Pressable> : null}
         </View>
         <SettingRow icon="♨" title="Temperature" trailing={<Pressable onPress={() => updateSettings({ temperatureUnit: settings.temperatureUnit === '°F' ? '°C' : '°F' })} style={styles.pill}><Text style={styles.pillText}>{settings.temperatureUnit}</Text></Pressable>} />
+      </Card>
+      <SectionLabel>FAVORITE PLACES</SectionLabel>
+      <Card style={styles.favoriteCard}>
+        <Text style={styles.favoriteHelp}>Name and save where you are now. The app will recognize it whenever you are within 100 m.</Text>
+        <View style={styles.favoriteAddRow}>
+          <TextInput
+            value={favoriteName}
+            onChangeText={setFavoriteName}
+            onSubmitEditing={saveFavoritePlace}
+            placeholder="Parents’ home, school…"
+            returnKeyType="done"
+            style={styles.favoriteInput}
+          />
+          <Pressable disabled={!favoriteName.trim() || !coordinates} onPress={saveFavoritePlace} style={[styles.favoriteSave, (!favoriteName.trim() || !coordinates) && styles.disabled]}>
+            <Text style={styles.favoriteSaveText}>Save here</Text>
+          </Pressable>
+        </View>
+        {settings.favoritePlaces.map((place) => (
+          <View key={place.id} style={styles.favoriteRow}>
+            <View style={styles.favoriteCopy}>
+              <Text style={styles.favoriteName}>{place.name}</Text>
+              <Text style={styles.favoriteAddress}>{place.address}</Text>
+            </View>
+            <Pressable hitSlop={8} onPress={() => confirmRemoveFavorite(place.id, place.name)} style={styles.favoriteRemove}><Text style={styles.favoriteRemoveText}>Remove</Text></Pressable>
+          </View>
+        ))}
       </Card>
       <SectionLabel>WORK</SectionLabel>
       <Card style={styles.group}>
