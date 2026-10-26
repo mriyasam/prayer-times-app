@@ -55,6 +55,7 @@ const defaultSettings: AppSettings = {
 };
 
 type Coordinates = { latitude: number; longitude: number };
+type LocationDetails = { label: string; address: string; city: string };
 type PrayerStatuses = Partial<Record<PrayerName, PrayerStatus>>;
 type MissedPrayerDay = { date: Date; prayers: TrackablePrayer[] };
 type PurchaseHousehold = { id: string; code: string };
@@ -82,6 +83,10 @@ type AppContextValue = {
   locationPermission: Location.PermissionStatus | 'unknown';
   coordinates: Coordinates | null;
   locationLabel: string;
+  locationAddress: string;
+  cityName: string;
+  currentTemperatureC: number | null;
+  locationRefreshing: boolean;
   locationError: string | null;
   prayerTimes: PrayerTimeItem[];
   nextPrayer?: PrayerTimeItem;
@@ -175,6 +180,10 @@ export function AppProvider({ children }: PropsWithChildren) {
   const [locationPermission, setLocationPermission] = useState<Location.PermissionStatus | 'unknown'>('unknown');
   const [coordinates, setCoordinates] = useState<Coordinates | null>(null);
   const [locationLabel, setLocationLabel] = useState('Current location');
+  const [locationAddress, setLocationAddress] = useState('');
+  const [cityName, setCityName] = useState('');
+  const [currentTemperatureC, setCurrentTemperatureC] = useState<number | null>(null);
+  const [locationRefreshing, setLocationRefreshing] = useState(false);
   const [locationError, setLocationError] = useState<string | null>(null);
   const [statuses, setStatuses] = useState<StoredState['statuses']>({});
   const [workSessions, setWorkSessions] = useState<WorkSession[]>([]);
@@ -427,7 +436,7 @@ export function AppProvider({ children }: PropsWithChildren) {
     };
   }, [ensureSupabaseSession, hydrated, loadRemotePrayerStatuses, loadRemotePurchaseItems, purchaseHousehold]);
 
-  const resolveLocationLabel = useCallback(async (current: Coordinates) => {
+  const resolveLocationDetails = useCallback(async (current: Coordinates): Promise<LocationDetails> => {
     if (!knownPlaceCoordinates.current) {
       const resolved = await Promise.all(knownPlaces.map(async (place) => {
         const results = await Location.geocodeAsync(place.address).catch(() => []);
@@ -439,17 +448,43 @@ export function AppProvider({ children }: PropsWithChildren) {
     const nearest = knownPlaceCoordinates.current
       .map((place) => ({ ...place, distance: distanceMeters(current, place) }))
       .sort((left, right) => left.distance - right.distance)[0];
-    if (nearest && nearest.distance <= 200) return `${nearest.name} • ${nearest.address}`;
+    if (nearest && nearest.distance <= 200) return {
+      label: nearest.name,
+      address: nearest.address,
+      city: 'Edmonton',
+    };
 
     const places = await Location.reverseGeocodeAsync(current);
     const place = places[0];
-    if (!place) return `${current.latitude.toFixed(5)}, ${current.longitude.toFixed(5)}`;
+    if (!place) return {
+      label: `${current.latitude.toFixed(3)}, ${current.longitude.toFixed(3)}`,
+      address: '',
+      city: 'Current location',
+    };
     const street = [place.streetNumber, place.street ?? place.name].filter(Boolean).join(' ');
-    return [street, place.city, place.region].filter(Boolean).join(', ') || 'Current location';
+    const city = place.city ?? place.subregion ?? place.district ?? place.region ?? 'Current location';
+    return {
+      label: [street, place.city, place.region].filter(Boolean).join(', ') || 'Current location',
+      address: '',
+      city,
+    };
+  }, []);
+
+  const loadCurrentTemperature = useCallback(async (current: Coordinates) => {
+    const areaLatitude = Math.round(current.latitude * 10) / 10;
+    const areaLongitude = Math.round(current.longitude * 10) / 10;
+    const url = `https://api.open-meteo.com/v1/forecast?latitude=${areaLatitude}&longitude=${areaLongitude}&current=temperature_2m`;
+    const response = await fetch(url);
+    if (!response.ok) throw new Error('Weather is temporarily unavailable.');
+    const data = await response.json() as { current?: { temperature_2m?: number } };
+    const temperature = data.current?.temperature_2m;
+    if (typeof temperature !== 'number') throw new Error('Weather is temporarily unavailable.');
+    return temperature;
   }, []);
 
   const loadLocation = useCallback(async () => {
     setLocationError(null);
+    setLocationRefreshing(true);
     try {
       const position = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
       const nextCoordinates = {
@@ -457,11 +492,20 @@ export function AppProvider({ children }: PropsWithChildren) {
         longitude: position.coords.longitude,
       };
       setCoordinates(nextCoordinates);
-      setLocationLabel(await resolveLocationLabel(nextCoordinates));
+      const [details, temperature] = await Promise.all([
+        resolveLocationDetails(nextCoordinates),
+        loadCurrentTemperature(nextCoordinates).catch(() => null),
+      ]);
+      setLocationLabel(details.label);
+      setLocationAddress(details.address);
+      setCityName(details.city);
+      setCurrentTemperatureC(temperature);
     } catch {
       setLocationError('Location is unavailable. Check iPhone Location Services and try again.');
+    } finally {
+      setLocationRefreshing(false);
     }
-  }, [resolveLocationLabel]);
+  }, [loadCurrentTemperature, resolveLocationDetails]);
 
   useEffect(() => {
     Location.getForegroundPermissionsAsync().then((result) => {
@@ -471,7 +515,10 @@ export function AppProvider({ children }: PropsWithChildren) {
   }, [loadLocation]);
 
   const requestLocation = useCallback(async () => {
-    const result = await Location.requestForegroundPermissionsAsync();
+    const existing = await Location.getForegroundPermissionsAsync();
+    const result = existing.status === Location.PermissionStatus.GRANTED
+      ? existing
+      : await Location.requestForegroundPermissionsAsync();
     setLocationPermission(result.status);
     if (result.status === Location.PermissionStatus.GRANTED) {
       await loadLocation();
@@ -794,6 +841,10 @@ export function AppProvider({ children }: PropsWithChildren) {
     locationPermission,
     coordinates,
     locationLabel,
+    locationAddress,
+    cityName,
+    currentTemperatureC,
+    locationRefreshing,
     locationError,
     prayerTimes,
     nextPrayer,
@@ -831,6 +882,10 @@ export function AppProvider({ children }: PropsWithChildren) {
     locationPermission,
     coordinates,
     locationLabel,
+    locationAddress,
+    cityName,
+    currentTemperatureC,
+    locationRefreshing,
     locationError,
     prayerTimes,
     nextPrayer,

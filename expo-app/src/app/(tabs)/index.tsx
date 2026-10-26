@@ -14,11 +14,37 @@ function clockText(minutes: number) {
   return `${hour % 12 || 12}:${String(minutes % 60).padStart(2, '0')} ${hour >= 12 ? 'PM' : 'AM'}`;
 }
 
+function formatHijriDate(date: Date) {
+  try {
+    return new Intl.DateTimeFormat('en-CA-u-ca-islamic-umalqura', {
+      day: 'numeric',
+      month: 'long',
+      year: 'numeric',
+    }).format(date);
+  } catch {
+    return new Intl.DateTimeFormat('en-CA-u-ca-islamic', {
+      day: 'numeric',
+      month: 'long',
+      year: 'numeric',
+    }).format(date);
+  }
+}
+
+function formatTemperature(celsius: number | null, unit: '°F' | '°C') {
+  if (celsius === null) return '—';
+  const value = unit === '°C' ? celsius : celsius * 9 / 5 + 32;
+  return `${Math.round(value)}${unit}`;
+}
+
 export default function PrayerScreen() {
   const {
+    cityName,
     coordinates,
+    currentTemperatureC,
+    locationAddress,
     locationLabel,
     locationError,
+    locationRefreshing,
     masjidJumuahTimes,
     masjidTimesStatus,
     nextPrayer,
@@ -32,6 +58,9 @@ export default function PrayerScreen() {
   const [masjidLoading, setMasjidLoading] = useState(false);
   const [masjidError, setMasjidError] = useState<string | null>(null);
   const friday = new Date().getDay() === 5;
+  const today = new Date();
+  const gregorianDate = today.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' });
+  const hijriDate = formatHijriDate(today);
   const jumuahTimes = masjidJumuahTimes.length ? masjidJumuahTimes : settings.jumuahTimes;
 
   const loadNearbyMasjids = useCallback(async (autoSelect: boolean) => {
@@ -81,7 +110,15 @@ export default function PrayerScreen() {
         <EmptyLocation purpose="For accurate prayer times and Qibla direction." error={locationError} onPress={requestLocation} />
       ) : (
         <>
-          <Pressable onPress={requestLocation}><Text style={styles.location}>⌖  {locationLabel}  ↻</Text></Pressable>
+          <View style={styles.locationBar}>
+            <View style={styles.locationCopy}>
+              <Text style={styles.locationLabel}>⌖  {locationLabel}</Text>
+              {locationAddress ? <Text style={styles.locationAddress}>{locationAddress}</Text> : cityName && cityName !== locationLabel ? <Text style={styles.locationCity}>{cityName}</Text> : null}
+            </View>
+            <Pressable disabled={locationRefreshing} onPress={() => { void requestLocation(); }} style={({ pressed }) => [styles.refreshButton, pressed && styles.pressed, locationRefreshing && styles.refreshDisabled]}>
+              <Text style={styles.refreshText}>{locationRefreshing ? 'Refreshing…' : '↻  Refresh'}</Text>
+            </Pressable>
+          </View>
           <SectionLabel>PRAYER TIME SOURCE</SectionLabel>
           <View style={styles.methodRow}>
             <Pressable onPress={() => updateSettings({ prayerSource: 'ISNA' })} style={[styles.method, settings.prayerSource === 'ISNA' && styles.methodSelected]}>
@@ -125,9 +162,22 @@ export default function PrayerScreen() {
             </Card>
           ) : null}
           <Card style={styles.hero}>
-            <Text style={styles.eyebrow}>NEXT PRAYER</Text>
+            <View style={styles.heroTopRow}>
+              <View>
+                <Text style={styles.eyebrow}>NEXT PRAYER</Text>
+                <Text style={styles.heroCity}>{cityName || locationLabel}</Text>
+              </View>
+              <View style={styles.temperatureBubble}>
+                <Text style={styles.temperature}>{formatTemperature(currentTemperatureC, settings.temperatureUnit)}</Text>
+                <Text style={styles.temperatureLabel}>NOW</Text>
+              </View>
+            </View>
             <Text style={styles.nextName}>{nextPrayer?.name ?? '—'}</Text>
             <Text style={styles.nextTime}>{nextPrayer ? formatTime(nextPrayer.date) : '—'}</Text>
+            <View style={styles.dateBlock}>
+              <Text style={styles.gregorianDate}>{gregorianDate}</Text>
+              <Text style={styles.hijriDate}>{hijriDate}</Text>
+            </View>
           </Card>
           <SectionLabel>TODAY</SectionLabel>
           <Card style={styles.listCard}>
@@ -174,7 +224,14 @@ const styles = StyleSheet.create({
   trackingSubtitle: { color: colors.secondary, fontSize: 12, marginTop: 3 },
   trackingArrow: { color: colors.sageDark, fontSize: 30, lineHeight: 32 },
   pressed: { opacity: 0.74 },
-  location: { color: colors.secondary, fontSize: 14, marginTop: -6 },
+  locationBar: { minHeight: 60, flexDirection: 'row', alignItems: 'center', gap: 12, borderRadius: 15, backgroundColor: colors.card, borderColor: colors.line, borderWidth: StyleSheet.hairlineWidth, paddingHorizontal: 14, paddingVertical: 9, marginTop: -6 },
+  locationCopy: { flex: 1 },
+  locationLabel: { color: colors.ink, fontSize: 14, fontWeight: '800' },
+  locationAddress: { color: colors.secondary, fontSize: 11, lineHeight: 15, marginTop: 3 },
+  locationCity: { color: colors.secondary, fontSize: 11, marginTop: 3 },
+  refreshButton: { borderRadius: 999, backgroundColor: colors.sagePale, paddingHorizontal: 12, paddingVertical: 9 },
+  refreshDisabled: { opacity: 0.55 },
+  refreshText: { color: colors.sageDark, fontSize: 11, fontWeight: '800' },
   methodRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   method: { borderColor: colors.line, borderWidth: 1, borderRadius: 999, paddingHorizontal: 12, paddingVertical: 9, backgroundColor: colors.card },
   methodSelected: { backgroundColor: colors.sage, borderColor: colors.sage },
@@ -194,10 +251,18 @@ const styles = StyleSheet.create({
   checkSelected: { color: colors.teal },
   masjidMessage: { color: colors.secondary, fontSize: 12, paddingVertical: 10 },
   error: { color: colors.danger, fontSize: 12, lineHeight: 17, paddingVertical: 8 },
-  hero: { backgroundColor: colors.sageDark, minHeight: 170, justifyContent: 'center' },
+  hero: { backgroundColor: colors.sageDark, minHeight: 230, justifyContent: 'center' },
+  heroTopRow: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between' },
   eyebrow: { color: '#D8E5D8', fontSize: 12, fontWeight: '800', letterSpacing: 1.4 },
+  heroCity: { color: '#BFD3C3', fontSize: 13, fontWeight: '700', marginTop: 4 },
+  temperatureBubble: { minWidth: 60, borderRadius: 15, backgroundColor: 'rgba(255,255,255,0.12)', alignItems: 'center', paddingHorizontal: 10, paddingVertical: 8 },
+  temperature: { color: '#fff', fontSize: 20, fontWeight: '900' },
+  temperatureLabel: { color: '#BFD3C3', fontSize: 8, fontWeight: '900', letterSpacing: 1, marginTop: 1 },
   nextName: { color: '#fff', fontSize: 34, fontFamily: 'Georgia', marginTop: spacing.xs },
   nextTime: { color: '#D8E5D8', fontSize: 24, fontWeight: '700', marginTop: 2 },
+  dateBlock: { borderTopColor: 'rgba(255,255,255,0.18)', borderTopWidth: StyleSheet.hairlineWidth, paddingTop: 11, marginTop: 7 },
+  gregorianDate: { color: '#F4F7F4', fontSize: 12, fontWeight: '700' },
+  hijriDate: { color: '#CFE0D2', fontSize: 12, marginTop: 3 },
   listCard: { paddingVertical: 4, gap: 0 },
   row: { minHeight: 56, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   divider: { borderBottomColor: colors.line, borderBottomWidth: StyleSheet.hairlineWidth },
