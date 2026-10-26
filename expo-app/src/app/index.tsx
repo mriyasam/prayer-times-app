@@ -44,7 +44,7 @@ export default function Index() {
             <View style={styles.scrim} />
             <View style={styles.imageCopy}>
               <Text style={styles.kicker}>MAKKAH • MADINAH • AL-QUDS</Text>
-              <Text style={styles.title}>Darul Ilm - Prayer Times App</Text>
+              <Text style={styles.title}>Darul Ilm App</Text>
             </View>
           </View>
           <View style={styles.bottom}>

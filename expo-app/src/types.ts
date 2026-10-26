@@ -10,6 +10,7 @@ export type PrayerAdhanSetting = { enabled: boolean; sound: AdhanSoundSetting };
 
 export type PrayerTimeItem = { name: PrayerName; date: Date; jamaatDate?: Date };
 export type WorkSession = { id: string; clockIn: string; clockOut?: string };
+export type PurchasePriceOffer = { store: string; price: string; brand?: string };
 export type PurchaseItem = {
   id: string;
   name: string;
@@ -18,6 +19,11 @@ export type PurchaseItem = {
   bestPrice?: string;
   bestStore?: string;
   priceCheckedAt?: string;
+  crawlPrice?: string;
+  crawlStore?: string;
+  crawlBrand?: string;
+  crawlCheckedAt?: string;
+  crawlOffers?: PurchasePriceOffer[];
 };
 export type WorkLocation = {
   address: string;

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { Fragment, useMemo, useState } from 'react';
 import { Linking, Modal, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { Card, PrimaryButton, Screen, SectionLabel } from '@/components/primitives';
@@ -14,8 +14,39 @@ const retailers = [
   ['FreshCo', (query: string) => `https://www.freshco.com/search?q=${query}`],
 ] as const;
 
+const storeChoices = ['Walmart', 'Superstore', 'FreshCo', 'No Frills', 'Costco', 'Save-On-Foods'];
+
 function queryFor(item: PurchaseItem) {
   return encodeURIComponent(`${item.halalOnly ? 'halal ' : ''}${item.name} Edmonton`);
+}
+
+function numericPrice(value?: string) {
+  if (!value) return null;
+  const parsed = Number(value.replace(/[^0-9.]/g, ''));
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+function displayPrice(value?: string) {
+  const parsed = numericPrice(value);
+  if (parsed === null) return value ?? '';
+  return `$${parsed.toFixed(2)}`;
+}
+
+function hasBetterCrawledPrice(item: PurchaseItem) {
+  const recorded = numericPrice(item.bestPrice);
+  const crawled = numericPrice(item.crawlPrice);
+  return recorded !== null && crawled !== null && crawled < recorded && Boolean(item.crawlStore);
+}
+
+function availablePriceOptions(item: PurchaseItem) {
+  const options = [
+    ...(item.bestPrice && item.bestStore ? [{ store: item.bestStore, price: item.bestPrice, brand: undefined, source: 'Saved' }] : []),
+    ...(item.crawlOffers ?? []).map((offer) => ({ ...offer, source: 'Online' })),
+    ...(item.crawlPrice && item.crawlStore ? [{ store: item.crawlStore, price: item.crawlPrice, brand: item.crawlBrand, source: 'Online' }] : []),
+  ];
+  return options.filter((option, index) => options.findIndex((candidate) =>
+    candidate.store.toLowerCase() === option.store.toLowerCase() && displayPrice(candidate.price) === displayPrice(option.price),
+  ) === index).sort((left, right) => (numericPrice(left.price) ?? Number.MAX_VALUE) - (numericPrice(right.price) ?? Number.MAX_VALUE));
 }
 
 export default function PurchaseScreen() {
@@ -34,10 +65,19 @@ export default function PurchaseScreen() {
   const [name, setName] = useState('');
   const [familyCode, setFamilyCode] = useState('');
   const [expanded, setExpanded] = useState<string | null>(null);
+  const [priceTip, setPriceTip] = useState<string | null>(null);
   const [editing, setEditing] = useState<PurchaseItem | null>(null);
   const [price, setPrice] = useState('');
   const [store, setStore] = useState('');
   const syncBusy = purchaseSyncStatus === 'connecting' || purchaseSyncStatus === 'syncing';
+  const sortedItems = useMemo(() => [...purchaseItems].sort((left, right) => {
+    const leftStore = left.bestStore?.trim() || '\uffff';
+    const rightStore = right.bestStore?.trim() || '\uffff';
+    const storeOrder = leftStore.localeCompare(rightStore, undefined, { sensitivity: 'base' });
+    if (storeOrder) return storeOrder;
+    if (left.completed !== right.completed) return Number(left.completed) - Number(right.completed);
+    return left.name.localeCompare(right.name, undefined, { sensitivity: 'base' });
+  }), [purchaseItems]);
 
   const add = () => { addPurchaseItem(name); setName(''); };
   const editPrice = (item: PurchaseItem) => {
@@ -47,11 +87,11 @@ export default function PurchaseScreen() {
   };
 
   return (
-    <Screen title="Purchase List">
+    <Screen title="Shopping">
       <Card style={styles.addCard}>
         <Text style={styles.addTitle}>What do you need?</Text>
         <TextInput value={name} onChangeText={setName} placeholder="Matta rice, chicken breasts…" returnKeyType="done" onSubmitEditing={add} style={styles.input} />
-        <PrimaryButton label="Add to purchase list" icon="＋" onPress={add} />
+        <PrimaryButton label="Add to shopping list" icon="＋" onPress={add} />
         <Text style={styles.help}>Meat is automatically searched as halal. Searches are localized to Edmonton.</Text>
       </Card>
       {purchaseHousehold ? (
@@ -91,31 +131,78 @@ export default function PurchaseScreen() {
           {purchaseSyncError ? <Text style={styles.syncError}>{purchaseSyncError}</Text> : null}
         </Card>
       )}
-      <SectionLabel>ITEMS</SectionLabel>
-      {purchaseItems.length === 0 ? <Card><Text style={styles.empty}>Add an item to start your list.</Text></Card> : purchaseItems.map((item) => (
-        <Card key={item.id} style={item.completed && styles.completedCard}>
-          <View style={styles.header}>
-            <Pressable onPress={() => togglePurchaseItem(item.id)} style={[styles.check, item.completed && styles.checked]}><Text style={styles.checkText}>{item.completed ? '✓' : ''}</Text></Pressable>
-            <View style={styles.copy}><Text style={[styles.name, item.completed && styles.strike]}>{item.name}</Text>{item.halalOnly ? <Text style={styles.halal}>HALAL ONLY</Text> : null}</View>
-            <Pressable onPress={() => removePurchaseItem(item.id)}><Text style={styles.remove}>Remove</Text></Pressable>
-          </View>
-          {item.bestPrice && item.bestStore ? (
-            <View style={styles.priceRow}><View><Text style={styles.price}>{item.bestPrice}</Text><Text style={styles.store}>{item.bestStore}</Text></View><Text style={styles.recorded}>RECORDED PRICE</Text></View>
-          ) : <Text style={styles.unverified}>No verified price recorded.</Text>}
-          <View style={styles.actions}>
-            <Pressable onPress={() => Linking.openURL(retailers[0][1](queryFor(item)))} style={styles.mainAction}><Text style={styles.mainActionText}>Search Flipp</Text></Pressable>
-            <Pressable onPress={() => setExpanded(expanded === item.id ? null : item.id)} style={styles.action}><Text style={styles.actionText}>Other stores</Text></Pressable>
-            <Pressable onPress={() => editPrice(item)} style={styles.action}><Text style={styles.actionText}>Record price</Text></Pressable>
-          </View>
-          {expanded === item.id ? <View style={styles.retailers}>{retailers.slice(1).map(([retailer, url]) => <Pressable key={retailer} onPress={() => Linking.openURL(url(queryFor(item)))} style={styles.retailer}><Text style={styles.retailerText}>{retailer} ↗</Text></Pressable>)}</View> : null}
+      <SectionLabel>SHOPPING ITEMS</SectionLabel>
+      {purchaseItems.length === 0 ? <Card><Text style={styles.empty}>Add an item to start your list.</Text></Card> : (
+        <Card style={styles.listCard}>
+          {sortedItems.map((item, index) => {
+            const betterPrice = hasBetterCrawledPrice(item);
+            const isExpanded = expanded === item.id;
+            const storeGroup = item.bestStore?.trim() || 'Store not selected';
+            const previousStoreGroup = index ? sortedItems[index - 1].bestStore?.trim() || 'Store not selected' : null;
+            return (
+              <Fragment key={item.id}>
+              {storeGroup !== previousStoreGroup ? <View style={styles.storeGroupHeader}><Text style={styles.storeGroupName}>{storeGroup}</Text><Text style={styles.storeGroupCount}>{sortedItems.filter((candidate) => (candidate.bestStore?.trim() || 'Store not selected') === storeGroup).length} ITEMS</Text></View> : null}
+              <View style={[styles.itemWrap, item.completed && styles.completedCard, index < sortedItems.length - 1 && styles.itemDivider]}>
+                <View style={styles.compactRow}>
+                  <Pressable onPress={() => togglePurchaseItem(item.id)} style={[styles.check, item.completed && styles.checked]}><Text style={styles.checkText}>{item.completed ? '✓' : ''}</Text></Pressable>
+                  <Pressable onPress={() => item.bestPrice && item.bestStore ? setExpanded(isExpanded ? null : item.id) : editPrice(item)} style={styles.copy}>
+                    <View style={styles.nameRow}>
+                      <Text numberOfLines={1} style={[styles.name, item.completed && styles.strike]}>{item.name}</Text>
+                      {item.halalOnly ? <Text style={styles.halal}>HALAL</Text> : null}
+                    </View>
+                    {item.bestPrice && item.bestStore ? (
+                      <View style={styles.savedOfferRow}>
+                        <Text numberOfLines={1} style={styles.savedOffer}>{item.bestStore}  •  {displayPrice(item.bestPrice)}</Text>
+                        {betterPrice ? <Pressable hitSlop={8} onPress={() => setPriceTip(priceTip === item.id ? null : item.id)} style={styles.betterButton}><Text style={styles.betterIcon}>↓</Text></Pressable> : null}
+                      </View>
+                    ) : <Text style={styles.addOfferHint}>Select store and enter price</Text>}
+                  </Pressable>
+                  <Pressable onPress={() => editPrice(item)} style={styles.editButton}><Text style={styles.editIcon}>✎</Text></Pressable>
+                  <Pressable onPress={() => setExpanded(isExpanded ? null : item.id)} style={styles.expandButton}><Text style={styles.expandIcon}>{isExpanded ? '⌃' : '⌄'}</Text></Pressable>
+                </View>
+                {priceTip === item.id && betterPrice ? (
+                  <View style={styles.priceTip}>
+                    <Text style={styles.priceTipTitle}>Better online price found</Text>
+                    <Text style={styles.priceTipOffer}>{item.crawlStore}  •  {displayPrice(item.crawlPrice)}</Text>
+                    <Text style={styles.priceTipBrand}>Brand: {item.crawlBrand || 'Not specified'} • Verify current stock and price</Text>
+                  </View>
+                ) : null}
+                {isExpanded ? (
+                  <View style={styles.expandedArea}>
+                    <View style={styles.retailers}>{retailers.map(([retailer, url]) => <Pressable key={retailer} onPress={() => Linking.openURL(url(queryFor(item)))} style={styles.retailer}><Text style={styles.retailerText}>{retailer} ↗</Text></Pressable>)}</View>
+                    <View style={styles.expandedActions}>
+                      <Pressable onPress={() => editPrice(item)} style={styles.action}><Text style={styles.actionText}>Edit store & price</Text></Pressable>
+                      <Pressable onPress={() => removePurchaseItem(item.id)} style={styles.removeButton}><Text style={styles.remove}>Remove item</Text></Pressable>
+                    </View>
+                  </View>
+                ) : null}
+              </View>
+              </Fragment>
+            );
+          })}
         </Card>
-      ))}
+      )}
       <Text style={styles.disclaimer}>Prices and stock change by store. Verify the live Edmonton listing before recording a price. This app does not scrape or republish retailer data.</Text>
       <Modal transparent visible={Boolean(editing)} animationType="fade" onRequestClose={() => setEditing(null)}>
         <Pressable style={styles.backdrop} onPress={() => setEditing(null)}><Pressable style={styles.editor} onPress={() => undefined}>
-          <Text style={styles.editorTitle}>Record verified price</Text><Text style={styles.editorItem}>{editing?.name}</Text>
-          <TextInput value={price} onChangeText={setPrice} placeholder="$12.99" keyboardType="decimal-pad" style={styles.input} />
-          <TextInput value={store} onChangeText={setStore} placeholder="Store name" autoCapitalize="words" style={styles.input} />
+          <Text style={styles.editorTitle}>Store and price</Text><Text style={styles.editorItem}>{editing?.name}</Text>
+          {editing && availablePriceOptions(editing).length ? (
+            <>
+              <Text style={styles.fieldLabel}>AVAILABLE PRICES</Text>
+              <View style={styles.priceOptions}>{availablePriceOptions(editing).map((option) => {
+                const selected = store === option.store && displayPrice(price) === displayPrice(option.price);
+                return <Pressable key={`${option.store}-${option.price}`} onPress={() => { setStore(selected ? '' : option.store); setPrice(selected ? '' : option.price); }} style={[styles.priceOption, selected && styles.priceOptionSelected]}>
+                  <View><Text style={[styles.priceOptionStore, selected && styles.priceOptionTextSelected]}>{option.store}</Text><Text style={[styles.priceOptionMeta, selected && styles.priceOptionTextSelected]}>{option.brand || option.source}</Text></View>
+                  <Text style={[styles.priceOptionPrice, selected && styles.priceOptionTextSelected]}>{displayPrice(option.price)}</Text>
+                </Pressable>;
+              })}</View>
+            </>
+          ) : null}
+          <Text style={styles.fieldLabel}>SELECT STORE</Text>
+          <View style={styles.storeChoices}>{storeChoices.map((choice) => <Pressable key={choice} onPress={() => setStore(store === choice ? '' : choice)} style={[styles.storeChoice, store === choice && styles.storeChoiceSelected]}><Text style={[styles.storeChoiceText, store === choice && styles.storeChoiceTextSelected]}>{choice}</Text></Pressable>)}</View>
+          <TextInput value={store} onChangeText={setStore} placeholder="Or enter another store" autoCapitalize="words" style={styles.input} />
+          <Text style={styles.fieldLabel}>PRICE</Text>
+          <TextInput value={price} onChangeText={setPrice} placeholder="$2.79" keyboardType="decimal-pad" style={styles.input} />
           <PrimaryButton label="Save price" onPress={() => { if (editing) savePurchasePrice(editing.id, price, store); setEditing(null); }} />
         </Pressable></Pressable>
       </Modal>
@@ -148,11 +235,62 @@ const styles = StyleSheet.create({
   compactFamilyCode: { flex: 1, color: colors.sageDark, fontSize: 12, fontWeight: '900', letterSpacing: 1.2, fontVariant: ['tabular-nums'] },
   syncStripStatus: { color: colors.secondary, fontSize: 9, fontWeight: '800', textTransform: 'uppercase' },
   syncError: { color: colors.danger, fontSize: 11, lineHeight: 16 },
-  help: { color: colors.secondary, fontSize: 11, lineHeight: 16 }, empty: { color: colors.secondary, textAlign: 'center' }, completedCard: { opacity: 0.68 },
-  header: { flexDirection: 'row', alignItems: 'center', gap: 11 }, check: { width: 28, height: 28, borderRadius: 8, borderColor: colors.sage, borderWidth: 2, alignItems: 'center', justifyContent: 'center' }, checked: { backgroundColor: colors.sage }, checkText: { color: '#fff', fontWeight: '900' },
-  copy: { flex: 1 }, name: { color: colors.ink, fontSize: 18, fontWeight: '800' }, strike: { textDecorationLine: 'line-through' }, halal: { color: colors.teal, fontSize: 10, fontWeight: '900', letterSpacing: 1, marginTop: 3 }, remove: { color: colors.danger, fontSize: 11, fontWeight: '700' },
-  priceRow: { backgroundColor: colors.sagePale, padding: 12, borderRadius: 12, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }, price: { color: colors.sageDark, fontSize: 22, fontWeight: '900' }, store: { color: colors.secondary, fontSize: 12 }, recorded: { color: colors.secondary, fontSize: 9, fontWeight: '900' }, unverified: { color: colors.secondary, fontSize: 12 },
-  actions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 }, mainAction: { backgroundColor: colors.sage, borderRadius: 999, paddingHorizontal: 13, paddingVertical: 10 }, mainActionText: { color: '#fff', fontSize: 12, fontWeight: '800' }, action: { backgroundColor: colors.sagePale, borderRadius: 999, paddingHorizontal: 13, paddingVertical: 10 }, actionText: { color: colors.sageDark, fontSize: 12, fontWeight: '800' },
-  retailers: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 }, retailer: { borderColor: colors.line, borderWidth: 1, borderRadius: 10, paddingHorizontal: 11, paddingVertical: 9 }, retailerText: { color: colors.sageDark, fontSize: 12, fontWeight: '700' }, disclaimer: { color: colors.secondary, fontSize: 11, lineHeight: 16, textAlign: 'center' },
-  backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.36)', justifyContent: 'center', padding: 24 }, editor: { backgroundColor: colors.card, borderRadius: 22, padding: 20, gap: 12 }, editorTitle: { color: colors.ink, fontFamily: 'Georgia', fontSize: 24 }, editorItem: { color: colors.secondary, fontSize: 14 },
+  help: { color: colors.secondary, fontSize: 11, lineHeight: 16 },
+  empty: { color: colors.secondary, textAlign: 'center' },
+  listCard: { paddingVertical: 2, gap: 0 },
+  storeGroupHeader: { marginHorizontal: -2, marginTop: 4, paddingHorizontal: 8, paddingVertical: 6, borderRadius: 8, backgroundColor: colors.sagePale, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  storeGroupName: { color: colors.sageDark, fontSize: 11, fontWeight: '900', textTransform: 'uppercase', letterSpacing: 0.5 },
+  storeGroupCount: { color: colors.secondary, fontSize: 8, fontWeight: '900', letterSpacing: 0.6 },
+  itemWrap: { paddingVertical: 5 },
+  itemDivider: { borderBottomColor: colors.line, borderBottomWidth: StyleSheet.hairlineWidth },
+  completedCard: { opacity: 0.58 },
+  compactRow: { minHeight: 53, flexDirection: 'row', alignItems: 'center', gap: 8 },
+  check: { width: 24, height: 24, borderRadius: 7, borderColor: colors.sage, borderWidth: 2, alignItems: 'center', justifyContent: 'center' },
+  checked: { backgroundColor: colors.sage },
+  checkText: { color: '#fff', fontSize: 12, fontWeight: '900' },
+  copy: { flex: 1, minWidth: 0 },
+  nameRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  name: { flexShrink: 1, color: colors.ink, fontSize: 15, fontWeight: '800' },
+  strike: { textDecorationLine: 'line-through' },
+  halal: { color: colors.teal, backgroundColor: '#E6F5F2', borderRadius: 5, paddingHorizontal: 5, paddingVertical: 2, fontSize: 8, fontWeight: '900', letterSpacing: 0.5 },
+  savedOfferRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 3 },
+  savedOffer: { flexShrink: 1, color: colors.sageDark, fontSize: 12, fontWeight: '700', fontVariant: ['tabular-nums'] },
+  addOfferHint: { color: colors.secondary, fontSize: 11, marginTop: 3 },
+  betterButton: { width: 20, height: 20, borderRadius: 10, backgroundColor: colors.teal, alignItems: 'center', justifyContent: 'center' },
+  betterIcon: { color: '#fff', fontSize: 14, lineHeight: 16, fontWeight: '900' },
+  editButton: { width: 31, height: 31, borderRadius: 10, backgroundColor: colors.sagePale, alignItems: 'center', justifyContent: 'center' },
+  editIcon: { color: colors.sageDark, fontSize: 17, fontWeight: '800' },
+  expandButton: { width: 24, height: 31, alignItems: 'center', justifyContent: 'center' },
+  expandIcon: { color: colors.secondary, fontSize: 16, fontWeight: '800' },
+  priceTip: { marginLeft: 32, marginRight: 8, marginBottom: 6, borderRadius: 11, backgroundColor: '#E6F5F2', borderColor: '#B9E1DA', borderWidth: 1, paddingHorizontal: 11, paddingVertical: 9 },
+  priceTipTitle: { color: colors.teal, fontSize: 10, fontWeight: '900', letterSpacing: 0.4 },
+  priceTipOffer: { color: colors.ink, fontSize: 14, fontWeight: '900', marginTop: 3, fontVariant: ['tabular-nums'] },
+  priceTipBrand: { color: colors.secondary, fontSize: 10, lineHeight: 14, marginTop: 2 },
+  expandedArea: { marginLeft: 32, paddingBottom: 7, gap: 8 },
+  expandedActions: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  action: { backgroundColor: colors.sagePale, borderRadius: 999, paddingHorizontal: 11, paddingVertical: 8 },
+  actionText: { color: colors.sageDark, fontSize: 11, fontWeight: '800' },
+  removeButton: { paddingHorizontal: 8, paddingVertical: 7 },
+  remove: { color: colors.danger, fontSize: 11, fontWeight: '700' },
+  retailers: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  retailer: { borderColor: colors.line, borderWidth: 1, borderRadius: 9, paddingHorizontal: 9, paddingVertical: 7 },
+  retailerText: { color: colors.sageDark, fontSize: 10, fontWeight: '700' },
+  disclaimer: { color: colors.secondary, fontSize: 11, lineHeight: 16, textAlign: 'center' },
+  backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.36)', justifyContent: 'center', padding: 24 },
+  editor: { backgroundColor: colors.card, borderRadius: 22, padding: 20, gap: 10 },
+  editorTitle: { color: colors.ink, fontFamily: 'Georgia', fontSize: 24 },
+  editorItem: { color: colors.secondary, fontSize: 14, marginBottom: 2 },
+  fieldLabel: { color: colors.secondary, fontSize: 10, fontWeight: '900', letterSpacing: 0.8, marginTop: 3 },
+  priceOptions: { gap: 6 },
+  priceOption: { minHeight: 48, borderColor: colors.line, borderWidth: 1, borderRadius: 11, paddingHorizontal: 12, paddingVertical: 8, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  priceOptionSelected: { backgroundColor: colors.sage, borderColor: colors.sage },
+  priceOptionStore: { color: colors.ink, fontSize: 13, fontWeight: '800' },
+  priceOptionMeta: { color: colors.secondary, fontSize: 10, marginTop: 2 },
+  priceOptionPrice: { color: colors.sageDark, fontSize: 16, fontWeight: '900', fontVariant: ['tabular-nums'] },
+  priceOptionTextSelected: { color: '#fff' },
+  storeChoices: { flexDirection: 'row', flexWrap: 'wrap', gap: 7 },
+  storeChoice: { borderColor: colors.line, borderWidth: 1, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 8 },
+  storeChoiceSelected: { backgroundColor: colors.sage, borderColor: colors.sage },
+  storeChoiceText: { color: colors.secondary, fontSize: 11, fontWeight: '700' },
+  storeChoiceTextSelected: { color: '#fff' },
 });

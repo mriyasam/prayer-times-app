@@ -11,13 +11,13 @@ import {
   useRef,
   useState,
 } from 'react';
-import { Platform, Vibration } from 'react-native';
+import { AppState, Platform, Vibration } from 'react-native';
 
 import { calculatePrayerTimes, dayKey, getNextPrayer } from '@/lib/prayer-times';
 import { addressesMatch, assignedWorkPlaceForEmail, knownPlaces, needsHalalOnly } from '@/lib/known-places';
 import { applyPublishedTimetable, fetchMasjidTimetable, PublishedTimetable } from '@/lib/masjid-timetables';
 import { isSupabaseConfigured, supabase } from '@/lib/supabase';
-import { AppSettings, PrayerName, PrayerStatus, PrayerTimeItem, PurchaseItem, TrackablePrayer, WorkSession } from '@/types';
+import { AppSettings, PrayerName, PrayerStatus, PrayerTimeItem, PurchaseItem, PurchasePriceOffer, TrackablePrayer, WorkSession } from '@/types';
 
 Notifications.setNotificationHandler({
   handleNotification: async () => ({
@@ -70,6 +70,11 @@ type PurchaseItemRow = {
   best_price: string | null;
   best_store: string | null;
   price_checked_at: string | null;
+  crawl_price?: string | null;
+  crawl_store?: string | null;
+  crawl_brand?: string | null;
+  crawl_checked_at?: string | null;
+  crawl_offers?: PurchasePriceOffer[] | null;
 };
 type StoredState = {
   statuses: Record<string, PrayerStatuses>;
@@ -107,6 +112,7 @@ type AppContextValue = {
   settings: AppSettings;
   insideWorkRadius: boolean;
   requestLocation: () => Promise<void>;
+  refreshPrayerData: () => Promise<void>;
   getPrayerStatuses: (date: Date) => PrayerStatuses;
   getRecentMissedPrayerDays: (limit?: number) => MissedPrayerDay[];
   savePrayerStatuses: (date: Date, values: PrayerStatuses) => Promise<boolean>;
@@ -136,6 +142,19 @@ function distanceMeters(from: Coordinates, to: Coordinates) {
   return earthRadius * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
 
+function prayerRefreshSlot(date: Date) {
+  const boundary = new Date(date.getFullYear(), date.getMonth(), date.getDate());
+  if (date.getHours() < 6) {
+    boundary.setDate(boundary.getDate() - 1);
+    boundary.setHours(18);
+  } else if (date.getHours() < 18) {
+    boundary.setHours(6);
+  } else {
+    boundary.setHours(18);
+  }
+  return boundary.getTime();
+}
+
 function rowToPurchaseItem(row: PurchaseItemRow): PurchaseItem {
   return {
     id: row.id,
@@ -145,6 +164,11 @@ function rowToPurchaseItem(row: PurchaseItemRow): PurchaseItem {
     bestPrice: row.best_price ?? undefined,
     bestStore: row.best_store ?? undefined,
     priceCheckedAt: row.price_checked_at ?? undefined,
+    crawlPrice: row.crawl_price ?? undefined,
+    crawlStore: row.crawl_store ?? undefined,
+    crawlBrand: row.crawl_brand ?? undefined,
+    crawlCheckedAt: row.crawl_checked_at ?? undefined,
+    crawlOffers: Array.isArray(row.crawl_offers) ? row.crawl_offers : undefined,
   };
 }
 
@@ -202,8 +226,10 @@ export function AppProvider({ children }: PropsWithChildren) {
   const [settings, setSettings] = useState<AppSettings>(defaultSettings);
   const [publishedTimetable, setPublishedTimetable] = useState<PublishedTimetable | null>(null);
   const [masjidTimesStatus, setMasjidTimesStatus] = useState<AppContextValue['masjidTimesStatus']>('calculated');
+  const [prayerRefreshAt, setPrayerRefreshAt] = useState(() => new Date());
   const [insideWorkRadius, setInsideWorkRadius] = useState(false);
   const wasInsideWorkRadius = useRef(false);
+  const lastPrayerRefreshSlot = useRef(prayerRefreshSlot(new Date()));
   const knownPlaceCoordinates = useRef<{ name: string; address: string; latitude: number; longitude: number }[] | null>(null);
 
   useEffect(() => {
@@ -399,13 +425,22 @@ export function AppProvider({ children }: PropsWithChildren) {
   }, []);
 
   const loadRemotePurchaseItems = useCallback(async (householdId: string) => {
-    const { data, error } = await supabase
+    const enhanced = await supabase
+      .from('purchase_items')
+      .select('id,name,halal_only,completed,best_price,best_store,price_checked_at,crawl_price,crawl_store,crawl_brand,crawl_checked_at,crawl_offers')
+      .eq('household_id', householdId)
+      .order('created_at', { ascending: false });
+    if (!enhanced.error) {
+      setPurchaseItems((enhanced.data as PurchaseItemRow[]).map(rowToPurchaseItem));
+      return;
+    }
+    const fallback = await supabase
       .from('purchase_items')
       .select('id,name,halal_only,completed,best_price,best_store,price_checked_at')
       .eq('household_id', householdId)
       .order('created_at', { ascending: false });
-    if (error) throw error;
-    setPurchaseItems((data as PurchaseItemRow[]).map(rowToPurchaseItem));
+    if (fallback.error) throw fallback.error;
+    setPurchaseItems((fallback.data as PurchaseItemRow[]).map(rowToPurchaseItem));
   }, []);
 
   const loadRemotePrayerStatuses = useCallback(async (householdId: string) => {
@@ -556,6 +591,28 @@ export function AppProvider({ children }: PropsWithChildren) {
     }
   }, [loadLocation]);
 
+  const refreshPrayerData = useCallback(async () => {
+    setPrayerRefreshAt(new Date());
+    await requestLocation();
+  }, [requestLocation]);
+
+  useEffect(() => {
+    const refreshIfScheduled = () => {
+      const currentSlot = prayerRefreshSlot(new Date());
+      if (currentSlot === lastPrayerRefreshSlot.current) return;
+      lastPrayerRefreshSlot.current = currentSlot;
+      setPrayerRefreshAt(new Date());
+    };
+    const interval = setInterval(refreshIfScheduled, 60000);
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state === 'active') refreshIfScheduled();
+    });
+    return () => {
+      clearInterval(interval);
+      subscription.remove();
+    };
+  }, []);
+
   useEffect(() => {
     const assignedPlace = assignedWorkPlaceForEmail(authEmail);
     const workLocation = settings.workLocation && addressesMatch(settings.workLocation.address, assignedPlace.address)
@@ -637,9 +694,9 @@ export function AppProvider({ children }: PropsWithChildren) {
 
   const calculatedPrayerTimes = useMemo(
     () => prayerCoordinates
-      ? calculatePrayerTimes(prayerCoordinates.latitude, prayerCoordinates.longitude, settings)
+      ? calculatePrayerTimes(prayerCoordinates.latitude, prayerCoordinates.longitude, settings, prayerRefreshAt)
       : [],
-    [prayerCoordinates, settings],
+    [prayerCoordinates, prayerRefreshAt, settings],
   );
 
   useEffect(() => {
@@ -664,7 +721,7 @@ export function AppProvider({ children }: PropsWithChildren) {
         setMasjidTimesStatus('fallback');
       });
     return () => { active = false; };
-  }, [settings.prayerSource, settings.selectedMasjid]);
+  }, [prayerRefreshAt, settings.prayerSource, settings.selectedMasjid]);
 
   const prayerTimes = useMemo(
     () => applyPublishedTimetable(
@@ -930,6 +987,7 @@ export function AppProvider({ children }: PropsWithChildren) {
     settings,
     insideWorkRadius,
     requestLocation,
+    refreshPrayerData,
     getPrayerStatuses,
     getRecentMissedPrayerDays,
     savePrayerStatuses,
@@ -972,6 +1030,7 @@ export function AppProvider({ children }: PropsWithChildren) {
     settings,
     insideWorkRadius,
     requestLocation,
+    refreshPrayerData,
     getPrayerStatuses,
     getRecentMissedPrayerDays,
     savePrayerStatuses,

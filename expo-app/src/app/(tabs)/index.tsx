@@ -58,7 +58,7 @@ export default function PrayerScreen() {
     masjidTimesStatus,
     nextPrayer,
     prayerTimes,
-    requestLocation,
+    refreshPrayerData,
     settings,
     updateSettings,
   } = useApp();
@@ -128,7 +128,7 @@ export default function PrayerScreen() {
         <Text style={styles.trackingArrow}>›</Text>
       </Pressable>
       {!coordinates ? (
-        <EmptyLocation purpose="For accurate prayer times and Qibla direction." error={locationError} onPress={requestLocation} />
+        <EmptyLocation purpose="For accurate prayer times and Qibla direction." error={locationError} onPress={refreshPrayerData} />
       ) : (
         <>
           <View style={styles.locationBar}>
@@ -136,7 +136,7 @@ export default function PrayerScreen() {
               <Text style={styles.locationLabel}>⌖  {locationLabel}</Text>
               {locationAddress ? <Text style={styles.locationAddress}>{locationAddress}</Text> : cityName && cityName !== locationLabel ? <Text style={styles.locationCity}>{cityName}</Text> : null}
             </View>
-            <Pressable disabled={locationRefreshing} onPress={() => { void requestLocation(); }} style={({ pressed }) => [styles.refreshButton, pressed && styles.pressed, locationRefreshing && styles.refreshDisabled]}>
+            <Pressable disabled={locationRefreshing} onPress={() => { void refreshPrayerData(); }} style={({ pressed }) => [styles.refreshButton, pressed && styles.pressed, locationRefreshing && styles.refreshDisabled]}>
               <Text style={styles.refreshText}>{locationRefreshing ? 'Refreshing…' : '↻  Refresh'}</Text>
             </Pressable>
           </View>
