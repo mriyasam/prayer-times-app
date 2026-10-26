@@ -28,33 +28,47 @@ export default function PrayerScreen() {
     updateSettings,
   } = useApp();
   const [nearbyMasjids, setNearbyMasjids] = useState<MasjidLocation[]>(settings.selectedMasjid ? [settings.selectedMasjid] : []);
+  const [masjidPickerExpanded, setMasjidPickerExpanded] = useState(!settings.selectedMasjid);
   const [masjidLoading, setMasjidLoading] = useState(false);
   const [masjidError, setMasjidError] = useState<string | null>(null);
   const friday = new Date().getDay() === 5;
   const jumuahTimes = masjidJumuahTimes.length ? masjidJumuahTimes : settings.jumuahTimes;
 
-  const loadNearbyMasjids = useCallback(async () => {
+  const loadNearbyMasjids = useCallback(async (autoSelect: boolean) => {
     if (!coordinates) return;
     setMasjidLoading(true);
     setMasjidError(null);
     const results = await findNearbyMasjids(coordinates).catch(() => []);
     setNearbyMasjids(results);
-    if (results.length) {
+    if (results.length && autoSelect) {
       updateSettings({ prayerSource: 'NearestMasjid', selectedMasjid: results[0] });
+      setMasjidPickerExpanded(false);
     } else {
-      setMasjidError('Nearby masjids could not be resolved. Refresh your location and try again.');
+      if (!results.length) setMasjidError('Nearby masjids could not be resolved. Refresh your location and try again.');
     }
     setMasjidLoading(false);
   }, [coordinates, updateSettings]);
 
   useEffect(() => {
     if (settings.prayerSource === 'NearestMasjid' && coordinates) {
-      void Promise.resolve().then(loadNearbyMasjids);
+      void Promise.resolve().then(() => loadNearbyMasjids(true));
     }
   }, [coordinates, loadNearbyMasjids, settings.prayerSource]);
 
   const selectMasjid = (masjid: MasjidLocation) => {
     updateSettings({ prayerSource: 'NearestMasjid', selectedMasjid: masjid });
+    setMasjidPickerExpanded(false);
+  };
+
+  const toggleMasjidPicker = () => {
+    if (settings.prayerSource !== 'NearestMasjid') {
+      setMasjidPickerExpanded(true);
+      updateSettings({ prayerSource: 'NearestMasjid' });
+      return;
+    }
+    const expanding = !masjidPickerExpanded;
+    setMasjidPickerExpanded(expanding);
+    if (expanding && !nearbyMasjids.length) void loadNearbyMasjids(false);
   };
 
   return (
@@ -74,13 +88,23 @@ export default function PrayerScreen() {
               <Text style={[styles.methodText, settings.prayerSource === 'ISNA' && styles.methodTextSelected]}>ISNA</Text>
             </Pressable>
             <Pressable
-              onPress={() => settings.prayerSource === 'NearestMasjid' ? void loadNearbyMasjids() : updateSettings({ prayerSource: 'NearestMasjid' })}
+              onPress={toggleMasjidPicker}
               style={[styles.method, settings.prayerSource === 'NearestMasjid' && styles.methodSelected]}
             >
-              <Text style={[styles.methodText, settings.prayerSource === 'NearestMasjid' && styles.methodTextSelected]}>{masjidLoading ? 'Finding…' : 'Nearest Masjid'}</Text>
+              <Text style={[styles.methodText, settings.prayerSource === 'NearestMasjid' && styles.methodTextSelected]}>{masjidLoading ? 'Finding…' : `Nearest Masjid ${settings.prayerSource === 'NearestMasjid' ? masjidPickerExpanded ? '⌃' : '⌄' : ''}`}</Text>
             </Pressable>
           </View>
-          {settings.prayerSource === 'NearestMasjid' ? (
+          {settings.prayerSource === 'NearestMasjid' && settings.selectedMasjid && !masjidPickerExpanded ? (
+            <Pressable onPress={toggleMasjidPicker} style={styles.selectedMasjidSummary}>
+              <View style={styles.masjidText}>
+                <Text style={styles.selectedMasjidLabel}>USING NEAREST MASJID</Text>
+                <Text style={styles.masjidName}>{settings.selectedMasjid.name}</Text>
+                <Text style={styles.masjidMeta}>{formatDistance(settings.selectedMasjid.distanceMeters)} away</Text>
+              </View>
+              <Text style={styles.expandHint}>Change  ›</Text>
+            </Pressable>
+          ) : null}
+          {settings.prayerSource === 'NearestMasjid' && masjidPickerExpanded ? (
             <Card style={styles.masjidCard}>
               <Text style={styles.masjidHeading}>NEARBY MASJIDS</Text>
               {nearbyMasjids.map((masjid, index) => {
@@ -156,6 +180,9 @@ const styles = StyleSheet.create({
   methodSelected: { backgroundColor: colors.sage, borderColor: colors.sage },
   methodText: { color: colors.secondary, fontSize: 12, fontWeight: '700' },
   methodTextSelected: { color: '#fff' },
+  selectedMasjidSummary: { minHeight: 62, borderRadius: 14, backgroundColor: colors.sagePale, paddingHorizontal: 15, paddingVertical: 10, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  selectedMasjidLabel: { color: colors.sageDark, fontSize: 9, fontWeight: '900', letterSpacing: 0.9, marginBottom: 3 },
+  expandHint: { color: colors.sageDark, fontSize: 12, fontWeight: '800' },
   masjidCard: { paddingVertical: 6 },
   masjidHeading: { color: colors.secondary, fontSize: 11, fontWeight: '800', letterSpacing: 1.1, marginBottom: 2 },
   masjidRow: { minHeight: 62, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 8 },
