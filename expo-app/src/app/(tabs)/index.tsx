@@ -1,3 +1,4 @@
+import { router } from 'expo-router';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { Card, EmptyLocation, Screen, SectionLabel } from '@/components/primitives';
@@ -19,11 +20,15 @@ export default function PrayerScreen() {
 
   return (
     <Screen title="Prayer Times">
+      <Pressable onPress={() => router.push('/(tabs)/tracking')} style={({ pressed }) => [styles.trackingButton, pressed && styles.pressed]}>
+        <View><Text style={styles.trackingTitle}>Prayer Tracking</Text><Text style={styles.trackingSubtitle}>Record today or choose another date</Text></View>
+        <Text style={styles.trackingArrow}>›</Text>
+      </Pressable>
       {!coordinates ? (
         <EmptyLocation purpose="For accurate prayer times and Qibla direction." error={locationError} onPress={requestLocation} />
       ) : (
         <>
-          <Text style={styles.location}>⌖  {locationLabel}</Text>
+          <Pressable onPress={requestLocation}><Text style={styles.location}>⌖  {locationLabel}  ↻</Text></Pressable>
           <SectionLabel>CALCULATION METHOD</SectionLabel>
           <View style={styles.methodRow}>
             {methods.map((method) => {
@@ -61,6 +66,11 @@ export default function PrayerScreen() {
 }
 
 const styles = StyleSheet.create({
+  trackingButton: { minHeight: 68, borderRadius: 17, backgroundColor: colors.sagePale, paddingHorizontal: 18, paddingVertical: 13, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  trackingTitle: { color: colors.sageDark, fontSize: 17, fontWeight: '800' },
+  trackingSubtitle: { color: colors.secondary, fontSize: 12, marginTop: 3 },
+  trackingArrow: { color: colors.sageDark, fontSize: 30, lineHeight: 32 },
+  pressed: { opacity: 0.74 },
   location: { color: colors.secondary, fontSize: 14, marginTop: -6 },
   methodRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   method: { borderColor: colors.line, borderWidth: 1, borderRadius: 999, paddingHorizontal: 12, paddingVertical: 9, backgroundColor: colors.card },

@@ -14,7 +14,8 @@ import {
 import { Vibration } from 'react-native';
 
 import { calculatePrayerTimes, dayKey, getNextPrayer } from '@/lib/prayer-times';
-import { AppSettings, PrayerName, PrayerStatus, PrayerTimeItem, WorkSession } from '@/types';
+import { knownPlaces, needsHalalOnly } from '@/lib/known-places';
+import { AppSettings, PrayerName, PrayerStatus, PrayerTimeItem, PurchaseItem, WorkSession } from '@/types';
 
 Notifications.setNotificationHandler({
   handleNotification: async () => ({
@@ -32,6 +33,7 @@ const defaultSettings: AppSettings = {
   calculationMethod: 'NorthAmerica',
   jumuahTimes: [],
   adhanAlerts: true,
+  adhanSound: 'NasserAlQatami',
   workReminders: true,
   sound: true,
   vibrate: true,
@@ -48,6 +50,7 @@ type PrayerStatuses = Partial<Record<PrayerName, PrayerStatus>>;
 type StoredState = {
   statuses: Record<string, PrayerStatuses>;
   workSessions: WorkSession[];
+  purchaseItems: PurchaseItem[];
   settings: AppSettings;
 };
 
@@ -60,6 +63,7 @@ type AppContextValue = {
   prayerTimes: PrayerTimeItem[];
   nextPrayer?: PrayerTimeItem;
   workSessions: WorkSession[];
+  purchaseItems: PurchaseItem[];
   activeSession?: WorkSession;
   settings: AppSettings;
   insideWorkRadius: boolean;
@@ -67,6 +71,10 @@ type AppContextValue = {
   getPrayerStatuses: (date: Date) => PrayerStatuses;
   savePrayerStatuses: (date: Date, values: PrayerStatuses) => void;
   toggleWorkSession: () => void;
+  addPurchaseItem: (name: string) => void;
+  togglePurchaseItem: (id: string) => void;
+  removePurchaseItem: (id: string) => void;
+  savePurchasePrice: (id: string, price: string, store: string) => void;
   updateSettings: (values: Partial<AppSettings>) => void;
 };
 
@@ -90,9 +98,11 @@ export function AppProvider({ children }: PropsWithChildren) {
   const [locationError, setLocationError] = useState<string | null>(null);
   const [statuses, setStatuses] = useState<StoredState['statuses']>({});
   const [workSessions, setWorkSessions] = useState<WorkSession[]>([]);
+  const [purchaseItems, setPurchaseItems] = useState<PurchaseItem[]>([]);
   const [settings, setSettings] = useState<AppSettings>(defaultSettings);
   const [insideWorkRadius, setInsideWorkRadius] = useState(false);
   const wasInsideWorkRadius = useRef(false);
+  const knownPlaceCoordinates = useRef<{ name: string; address: string; latitude: number; longitude: number }[] | null>(null);
 
   useEffect(() => {
     AsyncStorage.getItem(STORAGE_KEY)
@@ -101,6 +111,7 @@ export function AppProvider({ children }: PropsWithChildren) {
         const parsed = JSON.parse(value) as Partial<StoredState>;
         setStatuses(parsed.statuses ?? {});
         setWorkSessions(parsed.workSessions ?? []);
+        setPurchaseItems(parsed.purchaseItems ?? []);
         setSettings({ ...defaultSettings, ...parsed.settings });
       })
       .finally(() => setHydrated(true));
@@ -108,10 +119,31 @@ export function AppProvider({ children }: PropsWithChildren) {
 
   useEffect(() => {
     if (!hydrated) return;
-    AsyncStorage.setItem(STORAGE_KEY, JSON.stringify({ statuses, workSessions, settings })).catch(() => {
+    AsyncStorage.setItem(STORAGE_KEY, JSON.stringify({ statuses, workSessions, purchaseItems, settings })).catch(() => {
       // Keep the current session usable if persistence temporarily fails.
     });
-  }, [hydrated, settings, statuses, workSessions]);
+  }, [hydrated, purchaseItems, settings, statuses, workSessions]);
+
+  const resolveLocationLabel = useCallback(async (current: Coordinates) => {
+    if (!knownPlaceCoordinates.current) {
+      const resolved = await Promise.all(knownPlaces.map(async (place) => {
+        const results = await Location.geocodeAsync(place.address).catch(() => []);
+        const match = results[0];
+        return match ? { ...place, latitude: match.latitude, longitude: match.longitude } : null;
+      }));
+      knownPlaceCoordinates.current = resolved.filter((place): place is NonNullable<typeof place> => Boolean(place));
+    }
+    const nearest = knownPlaceCoordinates.current
+      .map((place) => ({ ...place, distance: distanceMeters(current, place) }))
+      .sort((left, right) => left.distance - right.distance)[0];
+    if (nearest && nearest.distance <= 200) return `${nearest.name} • ${nearest.address}`;
+
+    const places = await Location.reverseGeocodeAsync(current);
+    const place = places[0];
+    if (!place) return `${current.latitude.toFixed(5)}, ${current.longitude.toFixed(5)}`;
+    const street = [place.streetNumber, place.street ?? place.name].filter(Boolean).join(' ');
+    return [street, place.city, place.region].filter(Boolean).join(', ') || 'Current location';
+  }, []);
 
   const loadLocation = useCallback(async () => {
     setLocationError(null);
@@ -122,15 +154,11 @@ export function AppProvider({ children }: PropsWithChildren) {
         longitude: position.coords.longitude,
       };
       setCoordinates(nextCoordinates);
-      const places = await Location.reverseGeocodeAsync(nextCoordinates);
-      const place = places[0];
-      if (place) {
-        setLocationLabel([place.city, place.region].filter(Boolean).join(', ') || 'Current location');
-      }
+      setLocationLabel(await resolveLocationLabel(nextCoordinates));
     } catch {
       setLocationError('Location is unavailable. Check iPhone Location Services and try again.');
     }
-  }, []);
+  }, [resolveLocationLabel]);
 
   useEffect(() => {
     Location.getForegroundPermissionsAsync().then((result) => {
@@ -145,7 +173,7 @@ export function AppProvider({ children }: PropsWithChildren) {
     if (result.status === Location.PermissionStatus.GRANTED) {
       await loadLocation();
     } else {
-      setLocationError('Location permission is needed for prayer times and Qibla.');
+      setLocationError('Location permission is needed for prayer times, Qibla, and named places.');
     }
   }, [loadLocation]);
 
@@ -214,6 +242,34 @@ export function AppProvider({ children }: PropsWithChildren) {
     });
   }, []);
 
+  const addPurchaseItem = useCallback((name: string) => {
+    const trimmed = name.trim();
+    if (!trimmed) return;
+    setPurchaseItems((current) => [{
+      id: `${Date.now()}`,
+      name: trimmed,
+      halalOnly: needsHalalOnly(trimmed),
+      completed: false,
+    }, ...current]);
+  }, []);
+
+  const togglePurchaseItem = useCallback((id: string) => {
+    setPurchaseItems((current) => current.map((item) => item.id === id ? { ...item, completed: !item.completed } : item));
+  }, []);
+
+  const removePurchaseItem = useCallback((id: string) => {
+    setPurchaseItems((current) => current.filter((item) => item.id !== id));
+  }, []);
+
+  const savePurchasePrice = useCallback((id: string, price: string, store: string) => {
+    setPurchaseItems((current) => current.map((item) => item.id === id ? {
+      ...item,
+      bestPrice: price.trim() || undefined,
+      bestStore: store.trim() || undefined,
+      priceCheckedAt: new Date().toISOString(),
+    } : item));
+  }, []);
+
   const updateSettings = useCallback((values: Partial<AppSettings>) => {
     setSettings((current) => ({ ...current, ...values }));
   }, []);
@@ -227,6 +283,7 @@ export function AppProvider({ children }: PropsWithChildren) {
     prayerTimes,
     nextPrayer,
     workSessions,
+    purchaseItems,
     activeSession: workSessions.find((session) => !session.clockOut),
     settings,
     insideWorkRadius,
@@ -234,6 +291,10 @@ export function AppProvider({ children }: PropsWithChildren) {
     getPrayerStatuses,
     savePrayerStatuses,
     toggleWorkSession,
+    addPurchaseItem,
+    togglePurchaseItem,
+    removePurchaseItem,
+    savePurchasePrice,
     updateSettings,
   }), [
     hydrated,
@@ -244,12 +305,17 @@ export function AppProvider({ children }: PropsWithChildren) {
     prayerTimes,
     nextPrayer,
     workSessions,
+    purchaseItems,
     settings,
     insideWorkRadius,
     requestLocation,
     getPrayerStatuses,
     savePrayerStatuses,
     toggleWorkSession,
+    addPurchaseItem,
+    togglePurchaseItem,
+    removePurchaseItem,
+    savePurchasePrice,
     updateSettings,
   ]);
 

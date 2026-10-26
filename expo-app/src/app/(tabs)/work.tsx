@@ -5,6 +5,7 @@ import { Linking, Pressable, StyleSheet, Switch, Text, TextInput, View } from 'r
 import { Card, PrimaryButton, Screen, SectionLabel } from '@/components/primitives';
 import { WorkMap } from '../../components/work-map';
 import { useApp } from '@/context/app-provider';
+import { knownPlaces } from '@/lib/known-places';
 import { colors } from '@/theme';
 
 function clockText(minutes: number) {
@@ -70,23 +71,27 @@ export default function WorkScreen() {
   }, [selectedWeek, workSessions]);
   const totalMinutes = weekSessions.reduce((total, session) => total + sessionMinutes(session.clockIn, session.clockOut), 0);
 
-  const findAddress = async () => {
-    if (!address.trim()) return;
+  const findAddress = async (requestedAddress = address) => {
+    const searchAddress = requestedAddress.trim();
+    if (!searchAddress) return;
+    setAddress(searchAddress);
     setSearching(true);
     setAddressMessage(null);
     try {
       await requestLocation();
-      const matches = await Location.geocodeAsync(address.trim());
+      const matches = await Location.geocodeAsync(searchAddress);
       const match = matches[0];
       if (!match) {
         setAddressMessage('No reliable map match was found. Add the city, province, and postal code.');
         return;
       }
       const places = await Location.reverseGeocodeAsync({ latitude: match.latitude, longitude: match.longitude });
-      const label = places[0] ? verifiedAddress(places[0], address.trim()) : address.trim();
+      const known = knownPlaces.find((place) => place.address.toLowerCase() === searchAddress.toLowerCase());
+      const mapAddress = places[0] ? verifiedAddress(places[0], searchAddress) : searchAddress;
+      const label = known ? `${known.name} • ${known.address}` : mapAddress;
       updateSettings({
         workLocation: {
-          address: address.trim(),
+          address: searchAddress,
           verifiedAddress: label,
           latitude: match.latitude,
           longitude: match.longitude,
@@ -112,8 +117,9 @@ export default function WorkScreen() {
 
       <SectionLabel>WORK LOCATION</SectionLabel>
       <Card>
-        <TextInput value={address} onChangeText={setAddress} placeholder="Enter a Canadian address" autoCapitalize="words" returnKeyType="search" onSubmitEditing={findAddress} style={styles.input} />
-        <PrimaryButton label={searching ? 'Checking address…' : 'Find and verify on map'} onPress={findAddress} />
+        <TextInput value={address} onChangeText={setAddress} placeholder="Enter a Canadian address" autoCapitalize="words" returnKeyType="search" onSubmitEditing={() => findAddress()} style={styles.input} />
+        <PrimaryButton label={searching ? 'Checking address…' : 'Find and verify on map'} onPress={() => findAddress()} />
+        <View style={styles.placeChips}>{knownPlaces.map((place) => <Pressable key={place.name} onPress={() => findAddress(place.address)} style={styles.placeChip}><Text style={styles.placeChipText}>{place.name}</Text></Pressable>)}</View>
         {addressMessage ? <Text style={styles.message}>{addressMessage}</Text> : null}
         {workLocation ? (
           <>
@@ -166,6 +172,9 @@ const styles = StyleSheet.create({
   started: { color: colors.secondary, fontSize: 14 },
   input: { minHeight: 48, borderColor: colors.line, borderWidth: 1, borderRadius: 12, paddingHorizontal: 14, color: colors.ink, backgroundColor: '#FBFBF8', fontSize: 15 },
   message: { color: colors.secondary, fontSize: 12, lineHeight: 18 },
+  placeChips: { flexDirection: 'row', flexWrap: 'wrap', gap: 7 },
+  placeChip: { backgroundColor: colors.sagePale, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 7 },
+  placeChipText: { color: colors.sageDark, fontSize: 11, fontWeight: '800' },
   verified: { color: colors.sageDark, fontSize: 13, fontWeight: '700', lineHeight: 18 },
   zoneRow: { flexDirection: 'row', justifyContent: 'space-between', gap: 10 },
   zone: { color: colors.teal, fontWeight: '700', fontSize: 12 },
