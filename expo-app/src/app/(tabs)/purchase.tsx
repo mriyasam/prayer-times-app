@@ -48,19 +48,22 @@ export default function PurchaseScreen() {
 
   return (
     <Screen title="Purchase List">
+      <Card style={styles.addCard}>
+        <Text style={styles.addTitle}>What do you need?</Text>
+        <TextInput value={name} onChangeText={setName} placeholder="Matta rice, chicken breasts…" returnKeyType="done" onSubmitEditing={add} style={styles.input} />
+        <PrimaryButton label="Add to purchase list" icon="＋" onPress={add} />
+        <Text style={styles.help}>Meat is automatically searched as halal. Searches are localized to Edmonton.</Text>
+      </Card>
       {purchaseHousehold ? (
-        <Card style={styles.syncCard}>
-          <View style={styles.syncHeader}>
+        <View style={styles.syncStrip}>
+          <View style={styles.syncStripRow}>
             <View style={[styles.syncDot, purchaseSyncStatus === 'error' && styles.syncDotError]} />
-            <View style={styles.copy}>
-              <Text style={styles.syncTitle}>{purchaseSyncStatus === 'error' ? 'Saved locally — reconnecting' : syncBusy ? 'Syncing family list…' : 'Family list synced'}</Text>
-              <Text style={styles.syncBody}>Use this private code on another iPhone:</Text>
-            </View>
+            <Text style={styles.syncStripLabel}>{purchaseSyncStatus === 'error' ? 'Reconnecting' : syncBusy ? 'Syncing' : 'Family list'}</Text>
+            <Text selectable style={styles.compactFamilyCode}>{purchaseHousehold.code}</Text>
+            <Text style={styles.syncStripStatus}>{purchaseSyncStatus === 'error' ? 'Offline' : syncBusy ? '…' : 'Synced'}</Text>
           </View>
-          <Text selectable style={styles.familyCode}>{purchaseHousehold.code}</Text>
-          <Text style={styles.syncPrivacy}>Anyone with this code can join this purchase list. Keep it within your family.</Text>
           {purchaseSyncError ? <Text style={styles.syncError}>{purchaseSyncError}</Text> : null}
-        </Card>
+        </View>
       ) : (
         <Card style={styles.syncCard}>
           <Text style={styles.syncTitle}>Share this list across iPhones</Text>
@@ -88,11 +91,6 @@ export default function PurchaseScreen() {
           {purchaseSyncError ? <Text style={styles.syncError}>{purchaseSyncError}</Text> : null}
         </Card>
       )}
-      <Card>
-        <TextInput value={name} onChangeText={setName} placeholder="Matta rice, chicken breasts…" returnKeyType="done" onSubmitEditing={add} style={styles.input} />
-        <PrimaryButton label="Add to purchase list" icon="＋" onPress={add} />
-        <Text style={styles.help}>Meat is automatically searched as halal. Searches are localized to Edmonton.</Text>
-      </Card>
       <SectionLabel>ITEMS</SectionLabel>
       {purchaseItems.length === 0 ? <Card><Text style={styles.empty}>Add an item to start your list.</Text></Card> : purchaseItems.map((item) => (
         <Card key={item.id} style={item.completed && styles.completedCard}>
@@ -127,6 +125,8 @@ export default function PurchaseScreen() {
 
 const styles = StyleSheet.create({
   input: { minHeight: 48, borderColor: colors.line, borderWidth: 1, borderRadius: 12, paddingHorizontal: 14, color: colors.ink, backgroundColor: '#FBFBF8', fontSize: 15 },
+  addCard: { borderColor: colors.sage, borderWidth: 1 },
+  addTitle: { color: colors.ink, fontSize: 18, fontWeight: '800' },
   syncCard: { backgroundColor: colors.sagePale },
   syncHeader: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   syncDot: { width: 10, height: 10, borderRadius: 5, backgroundColor: colors.teal },
@@ -142,8 +142,11 @@ const styles = StyleSheet.create({
   orLine: { flex: 1, height: StyleSheet.hairlineWidth, backgroundColor: colors.sage },
   orText: { color: colors.secondary, fontSize: 9, fontWeight: '900', letterSpacing: 0.8 },
   codeInput: { textAlign: 'center', fontWeight: '800', letterSpacing: 2, fontVariant: ['tabular-nums'] },
-  familyCode: { color: colors.sageDark, backgroundColor: '#fff', borderRadius: 12, paddingVertical: 11, textAlign: 'center', fontSize: 21, fontWeight: '900', letterSpacing: 3, fontVariant: ['tabular-nums'] },
-  syncPrivacy: { color: colors.secondary, fontSize: 10, lineHeight: 15 },
+  syncStrip: { borderRadius: 13, backgroundColor: colors.sagePale, paddingHorizontal: 12, paddingVertical: 9, gap: 5 },
+  syncStripRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  syncStripLabel: { color: colors.sageDark, fontSize: 11, fontWeight: '800' },
+  compactFamilyCode: { flex: 1, color: colors.sageDark, fontSize: 12, fontWeight: '900', letterSpacing: 1.2, fontVariant: ['tabular-nums'] },
+  syncStripStatus: { color: colors.secondary, fontSize: 9, fontWeight: '800', textTransform: 'uppercase' },
   syncError: { color: colors.danger, fontSize: 11, lineHeight: 16 },
   help: { color: colors.secondary, fontSize: 11, lineHeight: 16 }, empty: { color: colors.secondary, textAlign: 'center' }, completedCard: { opacity: 0.68 },
   header: { flexDirection: 'row', alignItems: 'center', gap: 11 }, check: { width: 28, height: 28, borderRadius: 8, borderColor: colors.sage, borderWidth: 2, alignItems: 'center', justifyContent: 'center' }, checked: { backgroundColor: colors.sage }, checkText: { color: '#fff', fontWeight: '900' },
