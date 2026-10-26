@@ -25,9 +25,9 @@ export default function TabLayout() {
       }}>
       <Tabs.Screen name="index" options={{ title: 'Prayer', tabBarIcon: ({ color }) => <TabIcon value="☀" color={color} /> }} />
       <Tabs.Screen name="tracking" options={{ href: null }} />
-      <Tabs.Screen name="qibla" options={{ title: 'Qibla', tabBarIcon: ({ color }) => <TabIcon value="⌁" color={color} /> }} />
-      <Tabs.Screen name="work" options={{ title: 'Work', tabBarIcon: ({ color }) => <TabIcon value="▣" color={color} /> }} />
-      <Tabs.Screen name="purchase" options={{ title: 'Purchase', tabBarIcon: ({ color }) => <TabIcon value="＋" color={color} /> }} />
+      <Tabs.Screen name="qibla" options={{ title: 'Qibla', tabBarIcon: ({ color }) => <TabIcon value="🧭" color={color} /> }} />
+      <Tabs.Screen name="work" options={{ title: 'Work', tabBarIcon: ({ color }) => <TabIcon value="⏱" color={color} /> }} />
+      <Tabs.Screen name="purchase" options={{ title: 'Purchase', tabBarIcon: ({ color }) => <TabIcon value="🛒" color={color} /> }} />
       <Tabs.Screen name="settings" options={{ title: 'Settings', tabBarIcon: ({ color }) => <TabIcon value="⚙" color={color} /> }} />
     </Tabs>
   );

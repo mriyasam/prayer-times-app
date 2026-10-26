@@ -45,6 +45,7 @@ export type AppSettings = {
   jumuahTimes: number[];
   prayerAdhans: Record<AdhanPrayerName, PrayerAdhanSetting>;
   workReminders: boolean;
+  autoWorkTracking: boolean;
   sound: boolean;
   vibrate: boolean;
   temperatureUnit: '°F' | '°C';

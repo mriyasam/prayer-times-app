@@ -1,5 +1,5 @@
 import * as Location from 'expo-location';
-import { useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Linking, Pressable, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 
 import { Card, PrimaryButton, Screen, SectionLabel } from '@/components/primitives';
@@ -54,6 +54,7 @@ export default function WorkScreen() {
   const [addressMessage, setAddressMessage] = useState<string | null>(null);
   const [weekOpen, setWeekOpen] = useState(false);
   const [selectedWeek, setSelectedWeek] = useState(startOfWeek(new Date()));
+  const defaultOfficeInitialized = useRef(false);
   const toggleColor = { false: '#CDD1CC', true: colors.teal };
 
   const weeks = useMemo(() => Array.from({ length: 12 }, (_, index) => {
@@ -71,7 +72,7 @@ export default function WorkScreen() {
   }, [selectedWeek, workSessions]);
   const totalMinutes = weekSessions.reduce((total, session) => total + sessionMinutes(session.clockIn, session.clockOut), 0);
 
-  const findAddress = async (requestedAddress = address) => {
+  const findAddress = useCallback(async (requestedAddress = address) => {
     const searchAddress = requestedAddress.trim();
     if (!searchAddress) return;
     setAddress(searchAddress);
@@ -103,16 +104,38 @@ export default function WorkScreen() {
     } finally {
       setSearching(false);
     }
-  };
+  }, [address, requestLocation, updateSettings]);
+
+  useEffect(() => {
+    if (settings.workLocation || defaultOfficeInitialized.current) return;
+    const bcsOffice = knownPlaces.find((place) => place.name === 'BCS Office');
+    if (!bcsOffice) return;
+    defaultOfficeInitialized.current = true;
+    void Promise.resolve().then(() => findAddress(bcsOffice.address));
+  }, [findAddress, settings.workLocation]);
 
   const workLocation = settings.workLocation;
   return (
     <Screen title="Work Tracking">
       <Card style={styles.hero}>
-        <Text style={styles.eyebrow}>{activeSession ? 'ON SHIFT' : 'OFF SHIFT'}</Text>
-        <Text style={styles.schedule}>{clockText(settings.workStartMinutes)} – {clockText(settings.workEndMinutes)}</Text>
-        {activeSession ? <Text style={styles.started}>Started {new Date(activeSession.clockIn).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</Text> : null}
-        <PrimaryButton label={activeSession ? 'Clock out' : 'Clock in'} icon="↪" onPress={toggleWorkSession} />
+        <View style={styles.shiftHeader}>
+          <View style={[styles.shiftDot, activeSession && styles.shiftDotActive]} />
+          <View style={styles.shiftCopy}>
+            <Text style={styles.eyebrow}>{activeSession ? 'ON SHIFT' : 'OFF SHIFT'}</Text>
+            <Text style={styles.schedule}>{clockText(settings.workStartMinutes)} – {clockText(settings.workEndMinutes)}</Text>
+          </View>
+          <View style={[styles.zoneBadge, insideWorkRadius && styles.zoneBadgeInside]}>
+            <Text style={[styles.zoneBadgeText, insideWorkRadius && styles.zoneBadgeTextInside]}>{insideWorkRadius ? 'IN OFFICE' : 'AWAY'}</Text>
+          </View>
+        </View>
+        <View style={styles.shiftFooter}>
+          <Text style={styles.started}>{activeSession
+            ? `Started ${new Date(activeSession.clockIn).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`
+            : settings.autoWorkTracking ? 'Starts automatically inside the work zone' : 'Automatic tracking is off'}</Text>
+          <Pressable onPress={toggleWorkSession} style={({ pressed }) => [styles.clockButton, pressed && styles.pressed]}>
+            <Text style={styles.clockButtonText}>{activeSession ? 'Clock out' : 'Clock in'}</Text>
+          </Pressable>
+        </View>
       </Card>
 
       <SectionLabel>WORK LOCATION</SectionLabel>
@@ -133,7 +156,8 @@ export default function WorkScreen() {
         ) : null}
         <View style={styles.switchRow}><Text style={styles.switchLabel}>Sound</Text><Switch value={settings.sound} onValueChange={(sound) => updateSettings({ sound })} trackColor={toggleColor} /></View>
         <View style={styles.switchRow}><Text style={styles.switchLabel}>Vibrate</Text><Switch value={settings.vibrate} onValueChange={(vibrate) => updateSettings({ vibrate })} trackColor={toggleColor} /></View>
-        <Text style={styles.limit}>Expo Go can monitor this zone while the app is open. Closed-app arrival reminders require an installed iOS build.</Text>
+        <View style={styles.switchRow}><View style={styles.switchCopy}><Text style={styles.switchLabel}>Automatic clock in/out</Text><Text style={styles.switchNote}>Uses the {settings.workRadiusMeters} m office zone</Text></View><Switch value={settings.autoWorkTracking} onValueChange={(autoWorkTracking) => updateSettings({ autoWorkTracking })} trackColor={toggleColor} /></View>
+        <Text style={styles.limit}>Expo Go can automate shifts while the app is open. Closed-app tracking requires an installed iOS build.</Text>
       </Card>
 
       <SectionLabel>WORK HISTORY</SectionLabel>
@@ -166,10 +190,22 @@ export default function WorkScreen() {
 }
 
 const styles = StyleSheet.create({
-  hero: { minHeight: 190, justifyContent: 'center' },
+  hero: { minHeight: 112, justifyContent: 'center', padding: 15, gap: 11 },
+  shiftHeader: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  shiftDot: { width: 10, height: 10, borderRadius: 5, backgroundColor: colors.secondary },
+  shiftDotActive: { backgroundColor: colors.teal },
+  shiftCopy: { flex: 1 },
   eyebrow: { color: colors.secondary, fontSize: 12, fontWeight: '800', letterSpacing: 1.2 },
-  schedule: { color: colors.ink, fontSize: 32, fontWeight: '700', marginVertical: 4, fontVariant: ['tabular-nums'] },
-  started: { color: colors.secondary, fontSize: 14 },
+  schedule: { color: colors.ink, fontSize: 18, fontWeight: '800', marginTop: 2, fontVariant: ['tabular-nums'] },
+  zoneBadge: { borderRadius: 999, backgroundColor: colors.sagePale, paddingHorizontal: 9, paddingVertical: 6 },
+  zoneBadgeInside: { backgroundColor: colors.teal },
+  zoneBadgeText: { color: colors.sageDark, fontSize: 9, fontWeight: '900', letterSpacing: 0.5 },
+  zoneBadgeTextInside: { color: '#fff' },
+  shiftFooter: { flexDirection: 'row', alignItems: 'center', gap: 10, borderTopColor: colors.line, borderTopWidth: StyleSheet.hairlineWidth, paddingTop: 10 },
+  started: { flex: 1, color: colors.secondary, fontSize: 11, lineHeight: 15 },
+  clockButton: { borderRadius: 999, backgroundColor: colors.sage, paddingHorizontal: 13, paddingVertical: 8 },
+  clockButtonText: { color: '#fff', fontSize: 11, fontWeight: '800' },
+  pressed: { opacity: 0.7 },
   input: { minHeight: 48, borderColor: colors.line, borderWidth: 1, borderRadius: 12, paddingHorizontal: 14, color: colors.ink, backgroundColor: '#FBFBF8', fontSize: 15 },
   message: { color: colors.secondary, fontSize: 12, lineHeight: 18 },
   placeChips: { flexDirection: 'row', flexWrap: 'wrap', gap: 7 },
@@ -180,7 +216,9 @@ const styles = StyleSheet.create({
   zone: { color: colors.teal, fontWeight: '700', fontSize: 12 },
   mapLink: { color: colors.sageDark, fontWeight: '800', fontSize: 12 },
   switchRow: { minHeight: 48, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', borderTopColor: colors.line, borderTopWidth: StyleSheet.hairlineWidth },
+  switchCopy: { flex: 1, paddingRight: 12 },
   switchLabel: { color: colors.ink, fontSize: 15, fontWeight: '600' },
+  switchNote: { color: colors.secondary, fontSize: 10, marginTop: 2 },
   limit: { color: colors.secondary, fontSize: 11, lineHeight: 16 },
   weekSelector: { backgroundColor: colors.card, borderWidth: 1, borderColor: colors.line, borderRadius: 14, minHeight: 50, paddingHorizontal: 16, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   weekSelectorText: { color: colors.ink, fontSize: 15, fontWeight: '700' },

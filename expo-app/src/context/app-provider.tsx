@@ -44,6 +44,7 @@ const defaultSettings: AppSettings = {
     Isha: { enabled: true, sound: 'NasserAlQatami' },
   },
   workReminders: true,
+  autoWorkTracking: true,
   sound: true,
   vibrate: true,
   temperatureUnit: '°F',
@@ -535,36 +536,69 @@ export function AppProvider({ children }: PropsWithChildren) {
 
   useEffect(() => {
     const workLocation = settings.workLocation;
-    if (!settings.workReminders || !workLocation || locationPermission !== Location.PermissionStatus.GRANTED) {
+    if ((!settings.workReminders && !settings.autoWorkTracking) || !workLocation || locationPermission !== Location.PermissionStatus.GRANTED) {
       wasInsideWorkRadius.current = false;
       return;
     }
 
     let subscription: Location.LocationSubscription | undefined;
-    Notifications.requestPermissionsAsync().catch(() => undefined);
+    if (settings.workReminders) Notifications.requestPermissionsAsync().catch(() => undefined);
     Location.watchPositionAsync(
       { accuracy: Location.Accuracy.High, distanceInterval: 20 },
       async (position) => {
         const current = { latitude: position.coords.latitude, longitude: position.coords.longitude };
-        const inside = distanceMeters(current, workLocation) <= settings.workRadiusMeters;
+        const distance = distanceMeters(current, workLocation);
+        const previouslyInside = wasInsideWorkRadius.current;
+        const inside = previouslyInside
+          ? distance <= settings.workRadiusMeters + 30
+          : distance <= settings.workRadiusMeters;
         setInsideWorkRadius(inside);
-        if (inside && !wasInsideWorkRadius.current) {
+        wasInsideWorkRadius.current = inside;
+        if (settings.autoWorkTracking) {
+          setWorkSessions((currentSessions) => {
+            const activeIndex = currentSessions.findIndex((session) => !session.clockOut);
+            if (inside && activeIndex < 0) {
+              return [{ id: `${Date.now()}`, clockIn: new Date().toISOString() }, ...currentSessions];
+            }
+            if (!inside && activeIndex >= 0) {
+              return currentSessions.map((session, index) =>
+                index === activeIndex ? { ...session, clockOut: new Date().toISOString() } : session,
+              );
+            }
+            return currentSessions;
+          });
+        }
+        if (settings.workReminders && inside && !previouslyInside) {
           if (settings.vibrate) Vibration.vibrate([0, 300, 150, 300]);
           await Notifications.scheduleNotificationAsync({
             content: {
               title: 'You arrived at work',
-              body: `You are within ${settings.workRadiusMeters} m of ${workLocation.verifiedAddress}.`,
+              body: settings.autoWorkTracking
+                ? 'Your work shift has started automatically.'
+                : `You are within ${settings.workRadiusMeters} m of ${workLocation.verifiedAddress}.`,
               sound: settings.sound ? 'default' : undefined,
             },
             trigger: null,
           }).catch(() => undefined);
         }
-        wasInsideWorkRadius.current = inside;
+        if (settings.workReminders && !inside && previouslyInside) {
+          if (settings.vibrate) Vibration.vibrate(300);
+          await Notifications.scheduleNotificationAsync({
+            content: {
+              title: 'You left work',
+              body: settings.autoWorkTracking
+                ? 'Your work shift has ended automatically.'
+                : `You are outside the ${settings.workRadiusMeters} m work zone.`,
+              sound: settings.sound ? 'default' : undefined,
+            },
+            trigger: null,
+          }).catch(() => undefined);
+        }
       },
     ).then((value) => { subscription = value; }).catch(() => undefined);
 
     return () => subscription?.remove();
-  }, [locationPermission, settings.sound, settings.vibrate, settings.workLocation, settings.workRadiusMeters, settings.workReminders]);
+  }, [locationPermission, settings.autoWorkTracking, settings.sound, settings.vibrate, settings.workLocation, settings.workRadiusMeters, settings.workReminders]);
 
   const prayerCoordinates = useMemo(() => {
     if (settings.prayerSource === 'NearestMasjid' && settings.selectedMasjid) {
