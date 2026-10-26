@@ -1,4 +1,5 @@
 import { useAudioPlayer } from 'expo-audio';
+import { useState } from 'react';
 import { Pressable, StyleSheet, Switch, Text, View } from 'react-native';
 
 import { Card, Screen, SectionLabel, SettingRow } from '@/components/primitives';
@@ -39,17 +40,24 @@ function Stepper({ value, label, onChange }: { value: string; label: string; onC
 }
 
 export default function SettingsScreen() {
-  const { authEmail, coordinates, locationLabel, requestLocation, settings, signOut, updateSettings } = useApp();
+  const { authEmail, coordinates, locationAddress, locationLabel, requestLocation, settings, signOut, updateSettings } = useApp();
   const normalAdhan = useAudioPlayer(require('../../../assets/audio/nasser-al-qatami-adhan.mp3'));
   const fajrAdhan = useAudioPlayer(require('../../../assets/audio/fajr-adhan.mp3'));
+  const [playingPrayer, setPlayingPrayer] = useState<AdhanPrayerName | null>(null);
   const toggleColor = { false: '#CDD1CC', true: colors.teal };
-  const preview = async (sound: AdhanSoundSetting) => {
+  const preview = async (prayer: AdhanPrayerName, sound: AdhanSoundSetting) => {
     if (sound !== 'NasserAlQatami' && sound !== 'FajrAdhan') return;
     const player = sound === 'NasserAlQatami' ? normalAdhan : fajrAdhan;
     const other = sound === 'NasserAlQatami' ? fajrAdhan : normalAdhan;
     other.pause();
     await player.seekTo(0);
     player.play();
+    setPlayingPrayer(prayer);
+  };
+  const stopPreview = () => {
+    normalAdhan.pause();
+    fajrAdhan.pause();
+    setPlayingPrayer(null);
   };
   const updatePrayerAdhan = (prayer: AdhanPrayerName, values: Partial<(typeof settings.prayerAdhans)[AdhanPrayerName]>) => {
     updateSettings({
@@ -68,11 +76,14 @@ export default function SettingsScreen() {
         </Pressable>
       ) : (
         <View style={styles.locationBanner}>
-          <Text style={styles.bannerTitle}>Location ready</Text>
-          <Text style={styles.bannerBody}>{locationLabel}</Text>
+          <Text style={styles.bannerTitle}>Current location</Text>
+          <View style={styles.locationValue}>
+            <Text style={styles.locationName}>{locationLabel}</Text>
+            {locationAddress ? <Text numberOfLines={2} style={styles.locationAddress}>{locationAddress}</Text> : null}
+          </View>
         </View>
       )}
-      <SectionLabel>PRAYER</SectionLabel>
+      <SectionLabel>PRAYER SETTINGS</SectionLabel>
       <Card style={styles.group}>
         <SettingRow icon="☀" title="Asr method" trailing={<Pressable onPress={() => updateSettings({ madhab: settings.madhab === 'Shafi' ? 'Hanafi' : 'Shafi' })} style={styles.pill}><Text style={styles.pillText}>{settings.madhab}</Text></Pressable>} />
         <View style={styles.adhanSection}>
@@ -99,12 +110,14 @@ export default function SettingsScreen() {
                   </View>
                 ) : <Text style={styles.offText}>No adhan for this prayer</Text>}
                 {prayerSetting.enabled && (prayerSetting.sound === 'NasserAlQatami' || prayerSetting.sound === 'FajrAdhan') ? (
-                  <Pressable onPress={() => preview(prayerSetting.sound)} style={styles.previewButton}><Text style={styles.previewText}>▶ Preview selected audio</Text></Pressable>
+                  <View style={styles.audioActions}>
+                    <Pressable onPress={() => preview(name, prayerSetting.sound)} style={styles.previewButton}><Text style={styles.previewText}>▶ Preview selected audio</Text></Pressable>
+                    {playingPrayer === name ? <Pressable onPress={stopPreview} style={styles.stopButton}><Text style={styles.stopText}>■ Stop</Text></Pressable> : null}
+                  </View>
                 ) : null}
               </View>
             );
           })}
-          <Pressable onPress={() => { normalAdhan.pause(); fajrAdhan.pause(); }} style={styles.stopButton}><Text style={styles.stopText}>■ Stop preview</Text></Pressable>
           <Text style={styles.soundBuildNote}>Custom audio can be previewed in Expo Go. Reliable scheduled playback while the app is closed requires an installed iPhone build.</Text>
         </View>
         {settings.jumuahTimes.map((minutes, index) => (
@@ -144,9 +157,12 @@ export default function SettingsScreen() {
 }
 
 const styles = StyleSheet.create({
-  locationBanner: { backgroundColor: colors.sageDark, borderRadius: 18, padding: 20, gap: 5 },
-  bannerTitle: { color: '#fff', fontSize: 20, fontFamily: 'Georgia' },
-  bannerBody: { color: '#D8E5D8', fontSize: 14 },
+  locationBanner: { minHeight: 66, backgroundColor: colors.sageDark, borderRadius: 16, paddingHorizontal: 16, paddingVertical: 11, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 14 },
+  bannerTitle: { color: '#fff', fontSize: 17, fontFamily: 'Georgia' },
+  bannerBody: { flex: 1, color: '#D8E5D8', fontSize: 12, textAlign: 'right' },
+  locationValue: { flex: 1, alignItems: 'flex-end' },
+  locationName: { color: '#fff', fontSize: 13, fontWeight: '800', textAlign: 'right' },
+  locationAddress: { color: '#C8D8CB', fontSize: 9, lineHeight: 12, marginTop: 2, textAlign: 'right' },
   group: { paddingVertical: 0, gap: 0 },
   pill: { minWidth: 58, paddingHorizontal: 12, paddingVertical: 8, backgroundColor: colors.sagePale, borderRadius: 999, alignItems: 'center' },
   pillText: { color: colors.sageDark, fontWeight: '700' },
@@ -172,7 +188,8 @@ const styles = StyleSheet.create({
   offText: { color: colors.secondary, fontSize: 12 },
   previewButton: { alignSelf: 'flex-start', backgroundColor: colors.sagePale, borderRadius: 10, paddingHorizontal: 11, paddingVertical: 9 },
   previewText: { color: colors.sageDark, fontSize: 12, fontWeight: '800' },
-  stopButton: { alignSelf: 'flex-start', paddingVertical: 4 },
+  audioActions: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  stopButton: { alignSelf: 'center', paddingHorizontal: 9, paddingVertical: 8 },
   stopText: { color: colors.danger, fontSize: 11, fontWeight: '700' },
   soundBuildNote: { color: colors.secondary, fontSize: 10, lineHeight: 15 },
   accountCard: { flexDirection: 'row', alignItems: 'center' },
