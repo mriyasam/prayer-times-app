@@ -86,6 +86,8 @@ type AppContextValue = {
   locationAddress: string;
   cityName: string;
   currentTemperatureC: number | null;
+  altitudeMeters: number | null;
+  altitudeAccuracyMeters: number | null;
   locationRefreshing: boolean;
   locationError: string | null;
   prayerTimes: PrayerTimeItem[];
@@ -183,6 +185,8 @@ export function AppProvider({ children }: PropsWithChildren) {
   const [locationAddress, setLocationAddress] = useState('');
   const [cityName, setCityName] = useState('');
   const [currentTemperatureC, setCurrentTemperatureC] = useState<number | null>(null);
+  const [altitudeMeters, setAltitudeMeters] = useState<number | null>(null);
+  const [altitudeAccuracyMeters, setAltitudeAccuracyMeters] = useState<number | null>(null);
   const [locationRefreshing, setLocationRefreshing] = useState(false);
   const [locationError, setLocationError] = useState<string | null>(null);
   const [statuses, setStatuses] = useState<StoredState['statuses']>({});
@@ -492,6 +496,8 @@ export function AppProvider({ children }: PropsWithChildren) {
         longitude: position.coords.longitude,
       };
       setCoordinates(nextCoordinates);
+      setAltitudeMeters(position.coords.altitude ?? null);
+      setAltitudeAccuracyMeters(position.coords.altitudeAccuracy ?? null);
       const [details, temperature] = await Promise.all([
         resolveLocationDetails(nextCoordinates),
         loadCurrentTemperature(nextCoordinates).catch(() => null),
@@ -844,6 +850,8 @@ export function AppProvider({ children }: PropsWithChildren) {
     locationAddress,
     cityName,
     currentTemperatureC,
+    altitudeMeters,
+    altitudeAccuracyMeters,
     locationRefreshing,
     locationError,
     prayerTimes,
@@ -885,6 +893,8 @@ export function AppProvider({ children }: PropsWithChildren) {
     locationAddress,
     cityName,
     currentTemperatureC,
+    altitudeMeters,
+    altitudeAccuracyMeters,
     locationRefreshing,
     locationError,
     prayerTimes,
