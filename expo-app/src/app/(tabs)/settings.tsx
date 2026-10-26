@@ -99,7 +99,9 @@ export default function SettingsScreen() {
                 </View>
                 {prayerSetting.enabled ? (
                   <View style={styles.soundChoices}>
-                    {adhanSounds.map((sound) => {
+                    {adhanSounds.filter((sound) => name === 'Fajr'
+                      ? sound.value !== 'NasserAlQatami'
+                      : sound.value !== 'FajrAdhan').map((sound) => {
                       const selected = prayerSetting.sound === sound.value;
                       return (
                         <Pressable key={sound.value} onPress={() => updatePrayerAdhan(name, { sound: sound.value })} style={[styles.soundChoice, selected && styles.soundSelected]}>
