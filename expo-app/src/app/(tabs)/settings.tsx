@@ -22,8 +22,8 @@ const adhanPrayers: { name: AdhanPrayerName; label: string }[] = [
   { name: 'Maghrib', label: 'Maghrib' },
   { name: 'Isha', label: 'Isha' },
 ];
-const privacyUrl = 'https://mriyasam.github.io/darul-ilm-prayer-times-app/privacy.html';
-const supportUrl = 'https://mriyasam.github.io/darul-ilm-prayer-times-app/support.html';
+const privacyUrl = 'https://github.com/mriyasam/darul-ilm-prayer-times-app/blob/main/docs/privacy.html';
+const supportUrl = 'https://github.com/mriyasam/darul-ilm-prayer-times-app/blob/main/docs/support.html';
 
 function clockText(minutes: number) {
   const hour = Math.floor(minutes / 60);
