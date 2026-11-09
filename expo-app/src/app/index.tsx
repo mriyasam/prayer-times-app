@@ -1,4 +1,5 @@
 import { Image } from 'expo-image';
+import * as AppleAuthentication from 'expo-apple-authentication';
 import { router } from 'expo-router';
 import { useState } from 'react';
 import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
@@ -8,7 +9,7 @@ import { useApp } from '@/context/app-provider';
 import { colors } from '@/theme';
 
 export default function Index() {
-  const { authEmail, authError, authStatus, createAccount, signIn, signInWithGoogle, signOut } = useApp();
+  const { authEmail, authError, authStatus, createAccount, signIn, signInWithApple, signInWithGoogle, signOut } = useApp();
   const [email, setEmail] = useState(authEmail ?? '');
   const [password, setPassword] = useState('');
   const [notice, setNotice] = useState<string | null>(null);
@@ -27,6 +28,13 @@ export default function Index() {
     const success = await createAccount(email, password);
     setBusy(false);
     if (success) setNotice('Check your email and tap the confirmation link. Then return here and sign in.');
+  };
+
+  const socialLogin = async (provider: 'apple' | 'google') => {
+    setNotice(null);
+    setBusy(true);
+    await (provider === 'apple' ? signInWithApple() : signInWithGoogle());
+    setBusy(false);
   };
 
   return (
@@ -60,8 +68,17 @@ export default function Index() {
               </>
             ) : (
               <>
-                <Text style={styles.message}>Sign in with any verified @mriyas.com email address.</Text>
-                <Pressable disabled={busy} onPress={() => { void signInWithGoogle(); }} style={({ pressed }) => [styles.googleButton, (pressed || busy) && styles.pressed]}>
+                <Text style={styles.message}>Register or sign in with Apple, Google, or a verified @mriyas.com email.</Text>
+                {Platform.OS === 'ios' ? (
+                  <AppleAuthentication.AppleAuthenticationButton
+                    buttonType={AppleAuthentication.AppleAuthenticationButtonType.CONTINUE}
+                    buttonStyle={AppleAuthentication.AppleAuthenticationButtonStyle.BLACK}
+                    cornerRadius={24}
+                    onPress={() => { if (!busy) void socialLogin('apple'); }}
+                    style={[styles.appleButton, busy && styles.pressed]}
+                  />
+                ) : null}
+                <Pressable disabled={busy} onPress={() => { void socialLogin('google'); }} style={({ pressed }) => [styles.googleButton, (pressed || busy) && styles.pressed]}>
                   <Text style={styles.googleMark}>G</Text>
                   <Text style={styles.googleButtonText}>Continue with Google</Text>
                 </Pressable>
@@ -119,6 +136,7 @@ const styles = StyleSheet.create({
   message: { color: colors.secondary, fontSize: 15, lineHeight: 21, textAlign: 'center' },
   input: { minHeight: 48, borderWidth: 1, borderColor: colors.line, borderRadius: 14, backgroundColor: colors.card, paddingHorizontal: 15, color: colors.ink, fontSize: 16 },
   googleButton: { minHeight: 48, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10, borderWidth: 1, borderColor: colors.line, borderRadius: 999, backgroundColor: '#fff' },
+  appleButton: { width: '100%', height: 48 },
   googleMark: { color: '#4285F4', fontSize: 18, fontWeight: '900' },
   googleButtonText: { color: colors.ink, fontSize: 15, fontWeight: '800' },
   dividerRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },

@@ -1,6 +1,10 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import type { User } from '@supabase/supabase-js';
+import * as AppleAuthentication from 'expo-apple-authentication';
+import { makeRedirectUri } from 'expo-auth-session';
 import * as Location from 'expo-location';
 import * as Notifications from 'expo-notifications';
+import * as WebBrowser from 'expo-web-browser';
 import {
   createContext,
   PropsWithChildren,
@@ -18,6 +22,8 @@ import { addressesMatch, assignedWorkPlaceForEmail, knownPlaces, needsHalalOnly 
 import { applyPublishedTimetable, fetchMasjidTimetable, PublishedTimetable } from '@/lib/masjid-timetables';
 import { isSupabaseConfigured, supabase } from '@/lib/supabase';
 import { AppSettings, PrayerName, PrayerStatus, PrayerTimeItem, PurchaseHistoryEntry, PurchaseItem, PurchasePriceOffer, TrackablePrayer, WorkSession } from '@/types';
+
+WebBrowser.maybeCompleteAuthSession();
 
 Notifications.setNotificationHandler({
   handleNotification: async () => ({
@@ -132,8 +138,10 @@ type AppContextValue = {
   joinPurchaseHousehold: (code: string) => Promise<boolean>;
   signIn: (email: string, password: string) => Promise<boolean>;
   createAccount: (email: string, password: string) => Promise<boolean>;
+  signInWithApple: () => Promise<boolean>;
   signInWithGoogle: () => Promise<boolean>;
   signOut: () => Promise<void>;
+  deleteAccount: () => Promise<boolean>;
   updateSettings: (values: Partial<AppSettings>) => void;
 };
 
@@ -200,6 +208,31 @@ function databaseDayKey(date: Date) {
 
 function isAllowedLoginEmail(email: string | null | undefined) {
   return /^[^@\s]+@mriyas\.com$/i.test(email?.trim() ?? '');
+}
+
+function isAppleAuthUser(user: User | null | undefined) {
+  const provider = user?.app_metadata?.provider;
+  const providers = user?.app_metadata?.providers;
+  return provider === 'apple' || (Array.isArray(providers) && providers.includes('apple'));
+}
+
+function isAllowedAuthUser(user: User | null | undefined) {
+  return Boolean(user && (isAllowedLoginEmail(user.email) || isAppleAuthUser(user)));
+}
+
+function authUserLabel(user: User | null | undefined) {
+  return user?.email ?? (isAppleAuthUser(user) ? 'Apple account' : null);
+}
+
+function authTokensFromUrl(url: string) {
+  const fragment = url.includes('#') ? url.slice(url.indexOf('#') + 1) : '';
+  const query = url.includes('?') ? url.slice(url.indexOf('?') + 1).split('#')[0] : '';
+  const params = new URLSearchParams(fragment || query);
+  return {
+    accessToken: params.get('access_token'),
+    refreshToken: params.get('refresh_token'),
+    error: params.get('error_description') ?? params.get('error'),
+  };
 }
 
 function authErrorMessage(message: string) {
@@ -306,15 +339,15 @@ export function AppProvider({ children }: PropsWithChildren) {
         setAuthError(error.message);
         return;
       }
-      const email = data.session?.user.email ?? null;
-      if (data.session && !isAllowedLoginEmail(email)) {
+      const user = data.session?.user;
+      if (data.session && !isAllowedAuthUser(user)) {
         await supabase.auth.signOut();
         if (!active) return;
         setAuthStatus('signed-out');
         setAuthEmail(null);
         return;
       }
-      setAuthEmail(email);
+      setAuthEmail(authUserLabel(user));
       setAuthStatus(data.session ? 'signed-in' : 'signed-out');
     }).catch((error: unknown) => {
       if (!active) return;
@@ -323,9 +356,9 @@ export function AppProvider({ children }: PropsWithChildren) {
     });
     const { data: authListener } = supabase.auth.onAuthStateChange((_event, session) => {
       if (!active) return;
-      const email = session?.user.email ?? null;
-      if (session && isAllowedLoginEmail(email)) {
-        setAuthEmail(email);
+      const user = session?.user;
+      if (session && isAllowedAuthUser(user)) {
+        setAuthEmail(authUserLabel(user));
         setAuthError(null);
         setAuthStatus('signed-in');
       } else if (!session) {
@@ -343,8 +376,8 @@ export function AppProvider({ children }: PropsWithChildren) {
     if (!isSupabaseConfigured) throw new Error('Cloud sync is not configured.');
     const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
     if (sessionError) throw sessionError;
-    if (!sessionData.session || !isAllowedLoginEmail(sessionData.session.user.email)) {
-      throw new Error('Sign in with a verified @mriyas.com email first.');
+    if (!sessionData.session || !isAllowedAuthUser(sessionData.session.user)) {
+      throw new Error('Sign in with Apple or a verified @mriyas.com account first.');
     }
     return sessionData.session;
   }, []);
@@ -391,7 +424,14 @@ export function AppProvider({ children }: PropsWithChildren) {
       setAuthError('Cloud sign-in is not configured in this build.');
       return false;
     }
-    const { data, error } = await supabase.auth.signUp({ email: normalizedEmail, password });
+    const emailRedirectTo = Platform.OS === 'web'
+      ? window.location.origin
+      : makeRedirectUri({ scheme: 'darulilm', path: 'auth/callback' });
+    const { data, error } = await supabase.auth.signUp({
+      email: normalizedEmail,
+      password,
+      options: { emailRedirectTo },
+    });
     if (error) {
       setAuthError(authErrorMessage(error.message));
       return false;
@@ -405,27 +445,116 @@ export function AppProvider({ children }: PropsWithChildren) {
 
   const signInWithGoogle = useCallback(async () => {
     setAuthError(null);
-    if (Platform.OS !== 'web') {
-      setAuthError('Google sign-in is available in the hosted app or an installed iPhone build. Use email and password while testing in Expo Go.');
+    if (!isSupabaseConfigured) {
+      setAuthError('Cloud sign-in is not configured in this build.');
+      return false;
+    }
+    if (Platform.OS === 'web') {
+      const redirectTo = window.location.origin;
+      const { error } = await supabase.auth.signInWithOAuth({
+        provider: 'google',
+        options: {
+          redirectTo,
+          queryParams: { hd: 'mriyas.com', prompt: 'select_account' },
+        },
+      });
+      if (error) {
+        setAuthError(error.message);
+        return false;
+      }
+      return true;
+    }
+
+    const redirectTo = makeRedirectUri({ scheme: 'darulilm', path: 'auth/callback' });
+    const { data, error } = await supabase.auth.signInWithOAuth({
+      provider: 'google',
+      options: {
+        redirectTo,
+        skipBrowserRedirect: true,
+        queryParams: { hd: 'mriyas.com', prompt: 'select_account' },
+      },
+    });
+    if (error || !data.url) {
+      setAuthError(error?.message ?? 'Google sign-in could not be started.');
+      return false;
+    }
+
+    const result = await WebBrowser.openAuthSessionAsync(data.url, redirectTo);
+    if (result.type !== 'success') return false;
+    const tokens = authTokensFromUrl(result.url);
+    if (tokens.error) {
+      setAuthError(tokens.error);
+      return false;
+    }
+    if (!tokens.accessToken || !tokens.refreshToken) {
+      setAuthError('Google sign-in did not return a valid session.');
+      return false;
+    }
+    const { data: sessionData, error: sessionError } = await supabase.auth.setSession({
+      access_token: tokens.accessToken,
+      refresh_token: tokens.refreshToken,
+    });
+    const signedInUser = sessionData.user;
+    if (sessionError || !signedInUser || !isAllowedLoginEmail(signedInUser.email)) {
+      await supabase.auth.signOut();
+      setAuthError(sessionError?.message ?? 'Use a verified @mriyas.com Google account.');
+      return false;
+    }
+    setAuthEmail(signedInUser.email ?? null);
+    setAuthStatus('signed-in');
+    return true;
+  }, []);
+
+  const signInWithApple = useCallback(async () => {
+    setAuthError(null);
+    if (Platform.OS !== 'ios' || !(await AppleAuthentication.isAvailableAsync())) {
+      setAuthError('Apple sign-in is available on iPhone and iPad.');
       return false;
     }
     if (!isSupabaseConfigured) {
       setAuthError('Cloud sign-in is not configured in this build.');
       return false;
     }
-    const redirectTo = window.location.origin;
-    const { error } = await supabase.auth.signInWithOAuth({
-      provider: 'google',
-      options: {
-        redirectTo,
-        queryParams: { hd: 'mriyas.com', prompt: 'select_account' },
-      },
-    });
-    if (error) {
-      setAuthError(error.message);
+    try {
+      const credential = await AppleAuthentication.signInAsync({
+        requestedScopes: [
+          AppleAuthentication.AppleAuthenticationScope.FULL_NAME,
+          AppleAuthentication.AppleAuthenticationScope.EMAIL,
+        ],
+      });
+      if (!credential.identityToken) {
+        setAuthError('Apple did not return a valid identity token.');
+        return false;
+      }
+      const { data, error } = await supabase.auth.signInWithIdToken({
+        provider: 'apple',
+        token: credential.identityToken,
+      });
+      if (error || !data.user) {
+        setAuthError(error?.message ?? 'Apple sign-in could not be completed.');
+        return false;
+      }
+      const fullName = credential.fullName
+        ? [credential.fullName.givenName, credential.fullName.middleName, credential.fullName.familyName].filter(Boolean).join(' ')
+        : '';
+      if (fullName) {
+        await supabase.auth.updateUser({
+          data: {
+            full_name: fullName,
+            given_name: credential.fullName?.givenName,
+            family_name: credential.fullName?.familyName,
+          },
+        });
+      }
+      setAuthEmail(authUserLabel(data.user));
+      setAuthStatus('signed-in');
+      return true;
+    } catch (error: unknown) {
+      if ((error as { code?: string }).code !== 'ERR_REQUEST_CANCELED') {
+        setAuthError(error instanceof Error ? error.message : 'Apple sign-in could not be completed.');
+      }
       return false;
     }
-    return true;
   }, []);
 
   const signOut = useCallback(async () => {
@@ -438,6 +567,28 @@ export function AppProvider({ children }: PropsWithChildren) {
     setAuthEmail(null);
     setAuthError(null);
     setAuthStatus('signed-out');
+  }, []);
+
+  const deleteAccount = useCallback(async () => {
+    setAuthError(null);
+    const { error } = await supabase.functions.invoke('delete-account', {
+      method: 'POST',
+      body: { confirmation: 'DELETE' },
+    });
+    if (error) {
+      setAuthError(error.message);
+      return false;
+    }
+    await supabase.auth.signOut({ scope: 'local' });
+    await AsyncStorage.removeItem(STORAGE_KEY);
+    setPurchaseHousehold(null);
+    setPurchaseItems([]);
+    setStatuses({});
+    setPurchaseSyncStatus('local');
+    setPurchaseSyncError(null);
+    setAuthEmail(null);
+    setAuthStatus('signed-out');
+    return true;
   }, []);
 
   const loadRemotePurchaseItems = useCallback(async (householdId: string) => {
@@ -1101,8 +1252,10 @@ export function AppProvider({ children }: PropsWithChildren) {
     joinPurchaseHousehold,
     signIn,
     createAccount,
+    signInWithApple,
     signInWithGoogle,
     signOut,
+    deleteAccount,
     updateSettings,
   }), [
     hydrated,
@@ -1148,8 +1301,10 @@ export function AppProvider({ children }: PropsWithChildren) {
     joinPurchaseHousehold,
     signIn,
     createAccount,
+    signInWithApple,
     signInWithGoogle,
     signOut,
+    deleteAccount,
     updateSettings,
   ]);
 

@@ -1,7 +1,7 @@
 import { useAudioPlayer } from 'expo-audio';
 import * as Notifications from 'expo-notifications';
 import { useState } from 'react';
-import { Alert, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
+import { Alert, Linking, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 
 import { Card, Screen, SectionLabel, SettingRow } from '@/components/primitives';
 import { useApp } from '@/context/app-provider';
@@ -22,6 +22,8 @@ const adhanPrayers: { name: AdhanPrayerName; label: string }[] = [
   { name: 'Maghrib', label: 'Maghrib' },
   { name: 'Isha', label: 'Isha' },
 ];
+const privacyUrl = 'https://mriyasam.github.io/darul-ilm-prayer-times-app/privacy.html';
+const supportUrl = 'https://mriyasam.github.io/darul-ilm-prayer-times-app/support.html';
 
 function clockText(minutes: number) {
   const hour = Math.floor(minutes / 60);
@@ -47,12 +49,13 @@ function Stepper({ value, label, onChange }: { value: string; label: string; onC
 }
 
 export default function SettingsScreen() {
-  const { authEmail, coordinates, locationAddress, locationLabel, requestLocation, settings, signOut, updateSettings } = useApp();
+  const { authEmail, coordinates, deleteAccount, locationAddress, locationLabel, requestLocation, settings, signOut, updateSettings } = useApp();
   const normalAdhan = useAudioPlayer(require('../../../assets/audio/nasser-al-qatami-adhan.mp3'));
   const fajrAdhan = useAudioPlayer(require('../../../assets/audio/fajr-adhan.mp3'));
   const [playingPrayer, setPlayingPrayer] = useState<AdhanPrayerName | null>(null);
   const [favoriteName, setFavoriteName] = useState('');
   const [notificationStatus, setNotificationStatus] = useState('');
+  const [deletingAccount, setDeletingAccount] = useState(false);
   const toggleColor = { false: '#CDD1CC', true: colors.teal };
   const stopPreview = () => {
     normalAdhan.pause();
@@ -131,6 +134,26 @@ export default function SettingsScreen() {
       { text: 'Cancel', style: 'cancel' },
       { text: 'Remove', style: 'destructive', onPress: () => updateSettings({ favoritePlaces: settings.favoritePlaces.filter((place) => place.id !== id) }) },
     ]);
+  };
+  const confirmDeleteAccount = () => {
+    Alert.alert(
+      'Delete account permanently?',
+      'Your sign-in and personal membership will be deleted. Shared family data remains available to other family members.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Delete account',
+          style: 'destructive',
+          onPress: () => {
+            setDeletingAccount(true);
+            void deleteAccount().then((deleted) => {
+              setDeletingAccount(false);
+              if (!deleted) Alert.alert('Account could not be deleted', 'Please check your connection and try again.');
+            });
+          },
+        },
+      ],
+    );
   };
   return (
     <Screen title="Settings">
@@ -243,11 +266,20 @@ export default function SettingsScreen() {
       </Card>
       <SectionLabel>ACCOUNT</SectionLabel>
       <Card style={styles.accountCard}>
-        <View style={styles.accountCopy}>
-          <Text style={styles.accountTitle}>Signed in</Text>
-          <Text style={styles.accountEmail}>{authEmail}</Text>
+        <View style={styles.accountTopRow}>
+          <View style={styles.accountCopy}>
+            <Text style={styles.accountTitle}>Signed in</Text>
+            <Text style={styles.accountEmail}>{authEmail}</Text>
+          </View>
+          <Pressable onPress={() => { void signOut(); }} style={styles.signOutButton}><Text style={styles.signOutText}>Sign out</Text></Pressable>
         </View>
-        <Pressable onPress={() => { void signOut(); }} style={styles.signOutButton}><Text style={styles.signOutText}>Sign out</Text></Pressable>
+        <Pressable disabled={deletingAccount} onPress={confirmDeleteAccount} style={styles.deleteAccountButton}>
+          <Text style={styles.deleteAccountText}>{deletingAccount ? 'Deleting account…' : 'Delete account permanently'}</Text>
+        </Pressable>
+        <View style={styles.accountLinks}>
+          <Pressable onPress={() => { void Linking.openURL(privacyUrl); }}><Text style={styles.accountLinkText}>Privacy Policy</Text></Pressable>
+          <Pressable onPress={() => { void Linking.openURL(supportUrl); }}><Text style={styles.accountLinkText}>Support</Text></Pressable>
+        </View>
       </Card>
       <Text style={styles.privacy}>Prayer tracking and purchase lists sync through your private family cloud. Work history and precise location stay on this device.</Text>
     </Screen>
@@ -305,11 +337,16 @@ const styles = StyleSheet.create({
   stopButton: { alignSelf: 'center', paddingHorizontal: 7, paddingVertical: 6 },
   stopText: { color: colors.danger, fontSize: 10, fontWeight: '700' },
   soundBuildNote: { color: colors.secondary, fontSize: 9, lineHeight: 13 },
-  accountCard: { flexDirection: 'row', alignItems: 'center' },
+  accountCard: { gap: 10 },
+  accountTopRow: { flexDirection: 'row', alignItems: 'center' },
   accountCopy: { flex: 1 },
   accountTitle: { color: colors.ink, fontSize: 14, fontWeight: '800' },
   accountEmail: { color: colors.secondary, fontSize: 12, marginTop: 3 },
   signOutButton: { backgroundColor: colors.sagePale, borderRadius: 999, paddingHorizontal: 13, paddingVertical: 9 },
   signOutText: { color: colors.sageDark, fontSize: 12, fontWeight: '800' },
+  deleteAccountButton: { alignSelf: 'flex-start', paddingVertical: 5 },
+  deleteAccountText: { color: colors.danger, fontSize: 11, fontWeight: '700' },
+  accountLinks: { flexDirection: 'row', gap: 18, borderTopColor: colors.line, borderTopWidth: StyleSheet.hairlineWidth, paddingTop: 10 },
+  accountLinkText: { color: colors.sageDark, fontSize: 11, fontWeight: '800' },
   privacy: { color: colors.secondary, fontSize: 12, lineHeight: 18, textAlign: 'center', paddingHorizontal: 20 },
 });
